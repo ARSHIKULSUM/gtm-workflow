@@ -12,7 +12,9 @@ export type JobType =
   | 'ENRICH_COMPANY'
   | 'ENRICH_CONTACT'
   | 'QUALIFY_CONTACT'
-  | 'PIPELINE_COMPANY';
+  | 'PIPELINE_COMPANY'
+  | 'RESEARCH_LEAD'
+  | 'GENERATE_OUTREACH';
 
 export type JobStatus = 'pending' | 'processing' | 'completed' | 'partially_completed' | 'failed' | 'requires_review';
 

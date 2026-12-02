@@ -17,6 +17,12 @@ import { isSuppressed } from '../modules/suppression/suppression.js';
 import { findStaleEntities } from '../modules/verification/staleness.js';
 import { getApifyStatus, listApifyRuns, getBudgetState, buildMapsSearchPlan, buildLinkedinCompanyPlan, buildLinkedinPeoplePlan } from '../integrations/apify/index.js';
 import { toSearchCriteria } from '../modules/icp/icp.service.js';
+import { createProduct, deleteProduct, getProduct, listProducts, updateProduct, type ProductInput } from '../modules/product/product.service.js';
+import { listSignalsForContact, latestReportForContact, listSourcesForReport, researchContact } from '../modules/research/agent.js';
+import { researchProviderStatus } from '../integrations/research/index.js';
+import { contactsAwaitingResearch, outreachOverview, researchOverview } from '../modules/dashboard/part2.js';
+import { approveDraft, exportApprovedDrafts, getDraft, listDrafts, rejectDraft, updateDraft } from '../modules/outreach/approvals.js';
+import { generateDraft } from '../modules/outreach/generator.js';
 
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/health', async () => ({ status: 'ok', service: 'opengtm', time: new Date().toISOString() }));
@@ -424,6 +430,179 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const res = db.delete(schema.suppressionList).where(eq(schema.suppressionList.email, email)).run();
     if (!res.changes) return reply.status(404).send({ error: 'Not found' });
     return { deleted: true };
+  });
+
+  // ------------------------------------------------- Part 2: products
+  app.get('/api/products', async () => ({ products: listProducts() }));
+
+  app.post('/api/products', async (request, reply) => {
+    const body = request.body as ProductInput;
+    if (!body || !body.name) return reply.status(400).send({ error: 'name is required' });
+    const product = createProduct(body);
+    return reply.status(201).send({ product });
+  });
+
+  app.get('/api/products/:id', async (request, reply) => {
+    const product = getProduct((request.params as { id: string }).id);
+    if (!product) return reply.status(404).send({ error: 'Product profile not found' });
+    return { product };
+  });
+
+  app.patch('/api/products/:id', async (request, reply) => {
+    const product = updateProduct((request.params as { id: string }).id, (request.body ?? {}) as Partial<ProductInput>);
+    if (!product) return reply.status(404).send({ error: 'Product profile not found' });
+    return { product };
+  });
+
+  app.delete('/api/products/:id', async (request, reply) => {
+    const ok = deleteProduct((request.params as { id: string }).id);
+    if (!ok) return reply.status(404).send({ error: 'Product profile not found' });
+    return { deleted: true };
+  });
+
+  // ------------------------------------------------- Part 2: research
+  app.get('/api/research/overview', async () => ({
+    overview: researchOverview(),
+    awaiting: contactsAwaitingResearch(),
+    providers: researchProviderStatus(),
+  }));
+
+  app.get('/api/research/:contactId', async (request, reply) => {
+    const contactId = (request.params as { contactId: string }).contactId;
+    const report = latestReportForContact(contactId);
+    if (!report) return reply.status(404).send({ error: 'No research report for this contact yet' });
+    return {
+      report,
+      sources: listSourcesForReport(report.id),
+      signals: listSignalsForContact(contactId),
+    };
+  });
+
+  app.post('/api/research/:contactId/run', async (request, reply) => {
+    const contactId = (request.params as { contactId: string }).contactId;
+    const body = request.body as { icpId?: string; force?: boolean };
+    try {
+      const result = await researchContact({ contactId, icpId: body?.icpId ?? null, force: body?.force === true });
+      return { result };
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/research/run', async (request, reply) => {
+    const body = request.body as { contactId?: string; icpId?: string; force?: boolean };
+    if (!body || !body.contactId) return reply.status(400).send({ error: 'contactId is required' });
+    const job = enqueueJob(
+      'RESEARCH_LEAD',
+      { contactId: body.contactId, icpId: body.icpId, force: body.force === true },
+      { priority: 3, entityType: 'contact', entityId: body.contactId },
+    );
+    return reply.status(202).send({ job });
+  });
+
+  app.get('/api/signals', async (request) => {
+    const query = request.query as { contactId?: string; companyId?: string; type?: string; limit?: string };
+    let signals = db.select().from(schema.buyingSignals).all().filter((signal) => signal.status !== 'superseded');
+    if (query.contactId) signals = signals.filter((signal) => signal.contactId === query.contactId);
+    if (query.companyId) signals = signals.filter((signal) => signal.companyId === query.companyId);
+    if (query.type) signals = signals.filter((signal) => signal.signalType === query.type);
+    signals.sort((a, b) => b.priorityScore - a.priorityScore);
+    const limit = Number(query.limit ?? 200) || 200;
+    return { signals: signals.slice(0, limit) };
+  });
+
+  app.patch('/api/signals/:id', async (request, reply) => {
+    const id = (request.params as { id: string }).id;
+    const body = request.body as { status?: string };
+    const allowed = ['new', 'accepted', 'dismissed'];
+    if (!body || !body.status || !allowed.includes(body.status)) {
+      return reply.status(400).send({ error: 'status must be one of ' + allowed.join(', ') });
+    }
+    const existing = db.select().from(schema.buyingSignals).where(eq(schema.buyingSignals.id, id)).get();
+    if (!existing) return reply.status(404).send({ error: 'Signal not found' });
+    db.update(schema.buyingSignals).set({ status: body.status }).where(eq(schema.buyingSignals.id, id)).run();
+    return { signal: db.select().from(schema.buyingSignals).where(eq(schema.buyingSignals.id, id)).get() };
+  });
+
+  // ------------------------------------------------- Part 2: outreach
+  app.get('/api/outreach/overview', async () => outreachOverview());
+
+  app.get('/api/outreach', async (request) => {
+    const query = request.query as { status?: string; contactId?: string; companyId?: string; icpProfileId?: string };
+    const drafts = listDrafts({
+      status: query.status ?? null,
+      contactId: query.contactId ?? null,
+      companyId: query.companyId ?? null,
+      icpProfileId: query.icpProfileId ?? null,
+    });
+    return { drafts };
+  });
+
+  app.get('/api/outreach/:id', async (request, reply) => {
+    const draft = getDraft((request.params as { id: string }).id);
+    if (!draft) return reply.status(404).send({ error: 'Draft not found' });
+    return { draft };
+  });
+
+  app.patch('/api/outreach/:id', async (request, reply) => {
+    const body = request.body as { subject?: string; body?: string };
+    const ok = updateDraft((request.params as { id: string }).id, body ?? {});
+    if (!ok) return reply.status(404).send({ error: 'Draft not found' });
+    return { draft: getDraft((request.params as { id: string }).id) };
+  });
+
+  app.post('/api/outreach/:id/approve', async (request, reply) => {
+    const result = approveDraft((request.params as { id: string }).id);
+    if (!result.ok) return reply.status(400).send({ error: result.reason });
+    return { draft: getDraft((request.params as { id: string }).id) };
+  });
+
+  app.post('/api/outreach/:id/reject', async (request, reply) => {
+    const body = request.body as { reason?: string };
+    const ok = rejectDraft((request.params as { id: string }).id, body?.reason);
+    if (!ok) return reply.status(404).send({ error: 'Draft not found' });
+    return { draft: getDraft((request.params as { id: string }).id) };
+  });
+
+  app.post('/api/outreach/:id/regenerate', async (request, reply) => {
+    const draft = getDraft((request.params as { id: string }).id);
+    if (!draft) return reply.status(404).send({ error: 'Draft not found' });
+    const body = request.body as { signalId?: string; productProfileId?: string };
+    try {
+      const result = await generateDraft({
+        contactId: draft.contactId,
+        icpId: draft.icpProfileId,
+        productProfileId: body?.productProfileId ?? draft.productProfileId,
+        signalId: body?.signalId ?? null,
+        regenerate: true,
+      });
+      return { draft: getDraft(result.id) };
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/outreach/generate', async (request, reply) => {
+    const body = request.body as { contactId?: string; icpId?: string; productProfileId?: string; signalId?: string };
+    if (!body || !body.contactId) return reply.status(400).send({ error: 'contactId is required' });
+    try {
+      const result = await generateDraft({
+        contactId: body.contactId,
+        icpId: body.icpId ?? null,
+        productProfileId: body.productProfileId ?? null,
+        signalId: body.signalId ?? null,
+      });
+      return { draft: getDraft(result.id) };
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/outreach/export.csv', async (request, reply) => {
+    const result = exportApprovedDrafts();
+    reply.header('Content-Type', 'text/csv; charset=utf-8');
+    reply.header('Content-Disposition', 'attachment; filename="' + result.filename + '"');
+    return result.body;
   });
 
   // ------------------------------------------------------- Settings

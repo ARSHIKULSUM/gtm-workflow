@@ -9,6 +9,9 @@ const NAV = [
   { href: '/companies', label: 'Companies' },
   { href: '/contacts', label: 'Contacts' },
   { href: '/qualification', label: 'Qualification' },
+  { href: '/research', label: 'Research' },
+  { href: '/outreach', label: 'Outreach' },
+  { href: '/products', label: 'Product' },
   { href: '/jobs', label: 'Jobs' },
   { href: '/export', label: 'Export' },
   { href: '/settings', label: 'Settings' },
@@ -23,7 +26,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           <Link href="/" className="flex items-center gap-2">
             <span className="flex h-6 w-6 items-center justify-center rounded bg-ink-900 text-xs font-bold text-white">O</span>
             <span className="text-sm font-semibold tracking-tight text-ink-900">OpenGTM</span>
-            <span className="text-xs text-ink-400">Part 1 - Lead Intelligence</span>
+            <span className="text-xs text-ink-400">Part 1 + Part 2 - GTM intelligence</span>
           </Link>
           <span className="text-xs text-ink-400">GTM engineering workbench</span>
         </div>

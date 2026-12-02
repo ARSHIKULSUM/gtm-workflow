@@ -42,6 +42,11 @@ export function runMigrations(options: { reset?: boolean } = {}): MigrationResul
       DROP TABLE IF EXISTS http_cache;
       DROP TABLE IF EXISTS app_settings;
       DROP TABLE IF EXISTS apify_runs;
+      DROP TABLE IF EXISTS email_drafts;
+      DROP TABLE IF EXISTS buying_signals;
+      DROP TABLE IF EXISTS research_sources;
+      DROP TABLE IF EXISTS research_reports;
+      DROP TABLE IF EXISTS product_profiles;
       DROP TABLE IF EXISTS _migrations;
     `);
     log.info('database reset');

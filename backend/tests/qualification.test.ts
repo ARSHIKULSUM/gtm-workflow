@@ -136,3 +136,30 @@ describe('deterministic ICP scoring', () => {
     expect(total).toBe(100);
   });
 });
+
+describe('buying signal component (Part 2 feedback)', () => {
+  it('scores zero and flags the component as missing when no signals exist', () => {
+    const result = scoreDeterministically(contact, company, icp);
+    const component = result.components.find((c) => c.key === 'buyingSignal');
+    expect(component?.missing).toBe(true);
+    expect(component?.earned).toBe(0);
+  });
+
+  it('awards points once the research engine detected signals', () => {
+    const result = scoreDeterministically(contact, company, icp, {
+      count: 2,
+      bestPriority: 80,
+      acceptedCount: 1,
+    });
+    const component = result.components.find((c) => c.key === 'buyingSignal');
+    expect(component?.missing).toBe(false);
+    expect(component!.earned).toBeGreaterThan(0);
+    expect(result.score).toBeGreaterThan(scoreDeterministically(contact, company, icp).score);
+  });
+
+  it('scores a strong and broad set of signals higher than a single weak one', () => {
+    const weak = scoreDeterministically(contact, company, icp, { count: 1, bestPriority: 20, acceptedCount: 0 });
+    const strong = scoreDeterministically(contact, company, icp, { count: 3, bestPriority: 95, acceptedCount: 3 });
+    expect(strong.score).toBeGreaterThan(weak.score);
+  });
+});

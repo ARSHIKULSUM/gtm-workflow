@@ -69,10 +69,60 @@ function component(key: string, label: string, weight: number, ratio: number, re
   return { key, label, weight, score: Math.round(ratio * 100), earned, reason, missing };
 }
 
+/**
+ * Summary of the buying signals that apply to a contact.
+ *
+ * The signals themselves are produced by the Part 2 research engine and stored
+ * in `buying_signals`. This interface keeps `scoreDeterministically` a pure
+ * function: the caller collects the rows, the scorer only turns them into a
+ * ratio.
+ */
+export interface BuyingSignalSummary {
+  /** Number of signals that are not dismissed. */
+  count: number;
+  /** Highest priority score among those signals (0-100). */
+  bestPriority: number;
+  /** Number of signals a human has accepted. */
+  acceptedCount: number;
+}
+
+/**
+ * Transparent ratio for the buying signal component.
+ *
+ * Strength (the best signal's priority) carries 60% and breadth (how many
+ * signals were detected) carries 40%. With no signals the component stays at
+ * zero and is flagged as missing, which is how Part 1 behaved before the
+ * Part 2 research engine existed.
+ */
+function buyingSignalRatio(signals?: BuyingSignalSummary | null): { ratio: number; reason: string; missing: boolean } {
+  if (!signals || signals.count === 0) {
+    return {
+      ratio: 0,
+      reason: 'no buying signals detected yet - the Part 2 research engine has not run for this contact',
+      missing: true,
+    };
+  }
+  const strength = Math.min(1, Math.max(0, signals.bestPriority) / 100);
+  const breadth = Math.min(3, signals.count) / 3;
+  const ratio = Math.min(1, 0.6 * strength + 0.4 * breadth);
+  return {
+    ratio,
+    reason:
+      signals.count +
+      ' buying signal(s) detected, best priority ' +
+      signals.bestPriority +
+      ' (' +
+      signals.acceptedCount +
+      ' accepted by a human)',
+    missing: false,
+  };
+}
+
 export function scoreDeterministically(
   contact: typeof schema.contacts.$inferSelect,
   company: typeof schema.companies.$inferSelect,
   icp: typeof schema.icpProfiles.$inferSelect,
+  signals?: BuyingSignalSummary | null,
 ): { score: number; components: ScoreComponent[]; missingFields: string[]; excludedReason: string | null } {
   const weights = { ...defaultWeights(), ...(icp.weights ?? {}) } as Record<string, number>;
   const components: ScoreComponent[] = [];
@@ -208,8 +258,9 @@ export function scoreDeterministically(
   components.push(component('decisionMakerRole', 'Decision-maker role', weights.decisionMakerRole, roleRatio, roleReason,
     targets.length > 0 && !contact.jobTitle));
 
-  components.push(component('buyingSignal', 'Buying signals', weights.buyingSignal, 0,
-    'buying signals are produced by the Part 2 research engine', true));
+  const signalScore = buyingSignalRatio(signals);
+  components.push(component('buyingSignal', 'Buying signals', weights.buyingSignal, signalScore.ratio,
+    signalScore.reason, signalScore.missing));
 
   const score = components.reduce((total, c) => total + c.earned, 0);
   return { score, components, missingFields, excludedReason };
@@ -234,6 +285,37 @@ const SYSTEM_PROMPT = [
   'Respond with a single JSON object and nothing else.',
 ].join(' ');
 
+/**
+ * Collect the buying signals that apply to a contact. Dismissed signals are
+ * ignored: a human has decided they are not relevant.
+ */
+function summarizeContactSignals(contactId: string): BuyingSignalSummary {
+  const rows = db
+    .select()
+    .from(schema.buyingSignals)
+    .where(eq(schema.buyingSignals.contactId, contactId))
+    .all()
+    .filter((signal) => signal.status !== 'dismissed' && signal.status !== 'superseded');
+
+  // The same evidence can be detected in more than one run, so signals are
+  // counted once: the same type from the same source is the same signal.
+  const distinct = new Map<string, typeof rows[number]>();
+  for (const signal of rows) {
+    const key = signal.signalType + '|' + (signal.sourceUrl ?? signal.title);
+    const existing = distinct.get(key);
+    if (!existing || (signal.priorityScore ?? 0) > (existing.priorityScore ?? 0)) {
+      distinct.set(key, signal);
+    }
+  }
+  const signals = [...distinct.values()];
+
+  return {
+    count: signals.length,
+    bestPriority: signals.reduce((max, signal) => Math.max(max, signal.priorityScore ?? 0), 0),
+    acceptedCount: signals.filter((signal) => signal.status === 'accepted').length,
+  };
+}
+
 export async function qualifyContact(contactId: string, icpId: string): Promise<QualificationResult> {
   const contact = db.select().from(schema.contacts).where(eq(schema.contacts.id, contactId)).get();
   if (!contact) throw new Error('Contact not found: ' + contactId);
@@ -244,7 +326,7 @@ export async function qualifyContact(contactId: string, icpId: string): Promise<
     : undefined;
   if (!company) throw new Error('Contact is not linked to a company');
 
-  const deterministic = scoreDeterministically(contact, company, icp);
+  const deterministic = scoreDeterministically(contact, company, icp, summarizeContactSignals(contact.id));
   const evidence: string[] = [
     'Company: ' + company.name + (company.domain ? ' (' + company.domain + ')' : ''),
     'Industry: ' + (company.industry || 'unknown'),

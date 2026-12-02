@@ -1,0 +1,167 @@
+{
+  "name": "Workflow E - Personalization",
+  "nodes": [
+    {
+      "id": "trigger",
+      "name": "Research completed",
+      "type": "opengtmTrigger",
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "event": "research.completed"
+      }
+    },
+    {
+      "id": "records",
+      "name": "Retrieve company and contact records",
+      "type": "opengtmOperation",
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "outreach.records"
+      }
+    },
+    {
+      "id": "report",
+      "name": "Retrieve research report",
+      "type": "opengtmOperation",
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "outreach.report"
+      }
+    },
+    {
+      "id": "signals",
+      "name": "Retrieve buying signals",
+      "type": "opengtmOperation",
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "outreach.signals"
+      }
+    },
+    {
+      "id": "product",
+      "name": "Retrieve product configuration",
+      "type": "opengtmOperation",
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "operation": "outreach.product"
+      }
+    },
+    {
+      "id": "generate",
+      "name": "Generate email",
+      "type": "opengtmOperation",
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "operation": "outreach.generate"
+      }
+    },
+    {
+      "id": "validate",
+      "name": "Validate personalization",
+      "type": "opengtmOperation",
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "outreach.validate"
+      }
+    },
+    {
+      "id": "score",
+      "name": "Calculate quality score",
+      "type": "opengtmOperation",
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "operation": "outreach.quality"
+      }
+    },
+    {
+      "id": "save",
+      "name": "Save draft",
+      "type": "opengtmOperation",
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "operation": "outreach.save"
+      }
+    },
+    {
+      "id": "review",
+      "name": "Send draft to human approval dashboard",
+      "type": "opengtmOperation",
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "operation": "outreach.review"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "trigger",
+      "to": "records"
+    },
+    {
+      "from": "records",
+      "to": "report"
+    },
+    {
+      "from": "report",
+      "to": "signals"
+    },
+    {
+      "from": "signals",
+      "to": "product"
+    },
+    {
+      "from": "product",
+      "to": "generate"
+    },
+    {
+      "from": "generate",
+      "to": "validate"
+    },
+    {
+      "from": "validate",
+      "to": "score"
+    },
+    {
+      "from": "score",
+      "to": "save"
+    },
+    {
+      "from": "save",
+      "to": "review"
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "notes": "Implemented natively by backend/src/modules/outreach/generator.ts, quality.ts and approvals.ts, and by backend/src/workers/workflows.ts (workflowPersonalization). A draft is never sent by the system: it lands in the approval dashboard, and a critical quality failure can never be auto-approved."
+}

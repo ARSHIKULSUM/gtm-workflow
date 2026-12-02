@@ -1,18 +1,24 @@
 # OpenGTM
 
-**AI-powered GTM intelligence system - Part 1: lead discovery, multi-source enrichment, verification and ICP qualification.**
+**AI-powered GTM intelligence system - Part 1: lead discovery, multi-source enrichment,
+verification and ICP qualification. Part 2: AI research, buying-signal detection and personalised
+outreach with human approval.**
 
-OpenGTM turns an Ideal Customer Profile (ICP) into a clean, evidence-backed database of qualified
-companies and decision-makers. Every field keeps its source, retrieval date, verification status
-and confidence score, so a human can always answer "where did this come from?".
+OpenGTM turns an Ideal Customer Profile (ICP) into a clean, evidence-backed pipeline:
 
-This repository contains **Part 1 only**. Part 2 (AI research, buying signals and personalised
-outreach) is intentionally not implemented yet - the Part 1 modules are independently testable and
-consume qualified records through stable interfaces so Part 2 can be added on top.
+1. **Part 1** finds the companies and the decision-makers, enriches every field from multiple
+   sources, verifies it, deduplicates it and scores it against the ICP.
+2. **Part 2** researches the qualified leads, detects buying signals in what it finds, and writes a
+   personalised email that a human approves before anything is sent.
+
+Every field keeps its source, retrieval date, verification status and confidence score, so a human
+can always answer "where did this come from?".
 
 ---
 
 ## What works today
+
+### Part 1 - discovery, enrichment, qualification
 
 | Capability | Implementation |
 |---|---|
@@ -27,6 +33,19 @@ consume qualified records through stable interfaces so Part 2 can be added on to
 | Deduplication | Domain, normalised name, email and profile URL matching with merge history |
 | ICP qualification | Deterministic rule scoring (configurable weights) plus optional MiniMax qualitative analysis |
 | Dashboard | Overview metrics, company and contact tables, filters, enrichment inspector, CSV export |
+
+### Part 2 - research, signals, outreach
+
+| Capability | Implementation |
+|---|---|
+| Product & value proposition | Profile CRUD: use cases, problems solved, key benefits, differentiators, features, case studies, value proposition, CTA, brand voice, tone |
+| Research agent | Company website, blog, newsroom and careers extraction plus optional Tavily / Exa / Firecrawl adapters, every source stored with its URL |
+| AI research analysis | MiniMax produces company summary, person summary, outreach angle and missing information from the retrieved evidence only |
+| Buying-signal detection | Five signal types - hiring expansion, funding announcement, new leadership, market expansion, technology adoption - with relevance, recency, evidence quality, confidence and priority scores |
+| Personalised email generation | MiniMax writes from the research and the product profile; a deterministic fallback composer is used when no model is configured |
+| Quality control | 10 checks, a weighted 0-100 score and a critical-failure flag that can never be auto-approved |
+| Human approval | Review, approve, reject and regenerate in the dashboard; approved drafts export to CSV. **Sending is not implemented.** |
+| Part 2 dashboards | Research overview, per-lead research detail with sources and signals, outreach queue with filters |
 
 ---
 
@@ -45,7 +64,7 @@ npm run dev:web             # dashboard on http://localhost:3000
 
 Then open <http://localhost:3000>, create an ICP profile and press **Discover**.
 
-Run the whole pipeline once with real public data:
+Run the whole Part 1 pipeline once with real public data:
 
 ```bash
 npm run demo -w backend -- --count 6
@@ -54,6 +73,18 @@ npm run demo -w backend -- --count 6
 The demo performs real HTTP requests against Wikipedia, Wikidata and company websites, so it takes a
 few minutes: crawling is polite by default (`CRAWL_DELAY_MS=1200`, `ENRICHMENT_MAX_PAGES=12`).
 Lower both values for a faster, less polite run.
+
+Run the Part 2 chain against any company domain:
+
+```bash
+npm run demo:part2 -w backend -- --domain customer.io
+```
+
+If the company is not in the database yet the demo adds it, enriches it from its public website
+and finds a decision-maker first, so the run always works on real data. It then researches the
+company, stores the sources, detects buying signals, writes a draft, scores it and sends it to
+the approval step. If the company publishes nothing that qualifies as a signal, it says so and
+writes no email - it never invents one.
 
 Run the test suite:
 
@@ -68,11 +99,31 @@ data survives):
 npm run smoke
 ```
 
-Capture dashboard screenshots with real data (requires `npm run dev:api` and `npm run dev:web`):
+---
 
-```bash
-npm run screenshots
+## The Part 2 chain
+
 ```
+qualified lead
+   -> research (company site, blog, newsroom, careers + optional Tavily/Exa/Firecrawl)
+   -> sources stored with their URL
+   -> MiniMax analysis (summary, outreach angle, missing information)
+   -> buying signals detected and scored
+   -> email written from the research and the product profile
+   -> 10 quality checks -> score + critical-failure flag
+   -> approval dashboard -> human approves, rejects or regenerates
+   -> CSV export of approved drafts
+```
+
+The steps run as background jobs (workflow D and workflow E) or synchronously through the API. Two
+rules hold everywhere in Part 2:
+
+- **Nothing is invented.** Company data, signals, statistics, case studies and URLs come from the
+  retrieved sources or they stay `null`. A source URL the model returns is only kept when it is
+  actually in the stored research; the rest are dropped and reported.
+- **Nothing is sent.** A draft stops at the approval dashboard. A critical quality failure can never
+  be auto-approved, and a contact on the suppression list or without an email address cannot be
+  approved at all.
 
 ---
 
@@ -81,13 +132,18 @@ npm run screenshots
 The system is fully functional with **no API keys**. Public, key-free sources are used by default:
 
 - Wikipedia and Wikidata MediaWiki APIs (company articles, infobox data, leadership)
-- Public company websites (about, team, careers, contact pages)
+- Public company websites (about, team, careers, contact pages, blog, newsroom)
 - DNS and MX lookups through Node.js
 - Wappalyzer's open-source technology database
 
 Optional providers (Apollo, Hunter, Tavily, Exa, Firecrawl, MiniMax, OpenCorporates) are activated
 only when their key is present in `backend/.env`. Every adapter degrades gracefully: a missing or
 failing provider is recorded and the pipeline continues with the remaining sources.
+
+**MiniMax is optional and its absence is visible.** Without `MINIMAX_API_KEY` the research and
+signal engine still runs on deterministic rules, and outreach is written by a fallback composer that
+is labelled `generator: deterministic` and `ai_status: no_model`. Rule-based output is never
+presented as AI output.
 
 ### Apify: optional, opt-in, and capped at the free credit
 
@@ -108,7 +164,7 @@ profiles).
 
 ## Documentation
 
-- [docs/architecture.md](docs/architecture.md) - modules, data flow, scoring model
+- [docs/architecture.md](docs/architecture.md) - modules, data flow, scoring model, Part 2 chain
 - [docs/setup.md](docs/setup.md) - installation, configuration, first run
 - [docs/api-integrations.md](docs/api-integrations.md) - every provider, key, limits and fallbacks
 - [docs/error-handling.md](docs/error-handling.md) - retries, timeouts, failures and recovery
@@ -122,12 +178,14 @@ opengtm/
   backend/            Node.js + TypeScript REST API, background workers, SQLite (Drizzle ORM)
     src/
       api/            Fastify routes
-      modules/        icp, discovery, enrichment, verification, qualification, dedupe
-      integrations/   wikidata, wikipedia, apollo, hunter, minimax, website, tech, dns, apify
-      workers/        job queue, workflows A/B/C, worker loop
+      modules/        icp, discovery, enrichment, verification, qualification, dedupe,
+                      product, research, signals, outreach, dashboard
+      integrations/   wikidata, wikipedia, apollo, hunter, minimax, website, tech, dns,
+                      apify (optional), research (website, tavily, exa, firecrawl)
+      workers/        job queue, workflows A-E, worker loop
       database/       Drizzle schema, client, migrations
-    tests/            Vitest suite (76 tests)
-    scripts/          demo-part1.ts - end-to-end run against live sources
+    tests/            Vitest suite (115 tests)
+    scripts/          demo-part1.ts, demo-part2.ts - end-to-end runs against live sources
   frontend/           Next.js 15 + React 19 + Tailwind dashboard
   database/           SQL migrations applied by the backend
   workflows/          Workflow definitions for n8n or the built-in worker
@@ -143,5 +201,6 @@ opengtm/
 - No authentication bypass, no paywall circumvention, no private profile scraping.
 - The optional LinkedIn Actor is opt-in twice, only returns publicly published profile data and
   labels every value with its own source id.
-- Source URLs are stored for every collected field; opt-outs can be added to the suppression list.
+- Source URLs are stored for every collected field and for every research source; opt-outs can be
+  added to the suppression list and a suppressed contact can never be drafted or approved.
 - Personal data can be deleted per contact, and every database export is available as CSV.

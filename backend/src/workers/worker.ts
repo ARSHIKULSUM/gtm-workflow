@@ -9,6 +9,8 @@ import {
   workflowPeopleDiscovery,
   workflowPipeline,
   workflowQualify,
+  workflowResearch,
+  workflowPersonalization,
 } from './workflows.js';
 
 const log = logger.child('worker');
@@ -32,6 +34,10 @@ export async function runJob(type: JobType, payload: JobPayload): Promise<{
       return workflowQualify(payload);
     case 'PIPELINE_COMPANY':
       return workflowPipeline(payload);
+    case 'RESEARCH_LEAD':
+      return workflowResearch(payload);
+    case 'GENERATE_OUTREACH':
+      return workflowPersonalization(payload);
     default:
       throw new Error('Unknown job type: ' + type);
   }

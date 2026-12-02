@@ -217,3 +217,132 @@ export interface ApifyEstimate {
   estimatedUsd: number;
   basis: string;
 }
+
+export interface ProductProfile {
+  id: string;
+  name: string;
+  description: string | null;
+  targetCustomer: string | null;
+  useCases: string[];
+  problemsSolved: string[];
+  keyBenefits: string[];
+  differentiators: string[];
+  features: string[];
+  caseStudies: string[];
+  valueProposition: string | null;
+  preferredCta: string | null;
+  brandVoice: string | null;
+  emailTone: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ResearchSource {
+  id: string;
+  reportId: string;
+  provider: string;
+  sourceType: string;
+  title: string | null;
+  url: string;
+  publishedAt: string | null;
+  snippet: string | null;
+  relevance: number;
+  isPersonLevel: boolean;
+  retrievedAt: string;
+}
+
+export interface BuyingSignal {
+  id: string;
+  companyId: string;
+  contactId: string | null;
+  reportId: string | null;
+  signalType: string;
+  title: string;
+  description: string | null;
+  evidence: string | null;
+  sourceUrl: string | null;
+  sourceTitle: string | null;
+  publishedAt: string | null;
+  discoveredAt: string;
+  interpretation: string | null;
+  relevanceScore: number;
+  recencyScore: number;
+  evidenceQuality: number;
+  confidence: number;
+  priorityScore: number;
+  status: string;
+  aiStatus: string | null;
+  createdAt: string;
+}
+
+export interface ResearchReport {
+  id: string;
+  companyId: string;
+  contactId: string | null;
+  icpProfileId: string | null;
+  status: string;
+  companySummary: string | null;
+  personSummary: string | null;
+  outreachAngle: string | null;
+  missingInformation: string[];
+  sourcesCount: number;
+  signalsCount: number;
+  aiStatus: string | null;
+  aiModel: string | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  providers: string[];
+  error: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface EmailDraft {
+  id: string;
+  contactId: string;
+  companyId: string | null;
+  icpProfileId: string | null;
+  reportId: string | null;
+  signalId: string | null;
+  productProfileId: string | null;
+  subject: string | null;
+  body: string | null;
+  personalizationAngle: string | null;
+  supportingEvidence: string[];
+  sourceUrls: string[];
+  qualityScore: number;
+  qualityChecks: string[];
+  status: string;
+  generator: string;
+  aiStatus: string | null;
+  model: string | null;
+  reviewRequired: boolean;
+  wordCount: number;
+  isCurrent: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ResearchOverview {
+  qualifiedAwaitingResearch: number;
+  leadsResearched: number;
+  signalsDetected: number;
+  highPrioritySignals: number;
+  researchFailures: number;
+  freshReports7d: number;
+  freshReports30d: number;
+  averageResearchAgeDays: number | null;
+  signalsByType: { type: string; count: number }[];
+}
+
+export interface OutreachOverview {
+  totalDrafts: number;
+  requiringReview: number;
+  approved: number;
+  rejected: number;
+  withEvidencePersonalization: number;
+  averageQualityScore: number | null;
+  draftsByGenerator: { generator: string; count: number }[];
+}

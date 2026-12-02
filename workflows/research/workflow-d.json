@@ -1,0 +1,169 @@
+{
+  "name": "Workflow D - Research",
+  "nodes": [
+    {
+      "id": "trigger",
+      "name": "Qualified lead",
+      "type": "opengtmTrigger",
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "event": "qualification.qualified"
+      }
+    },
+    {
+      "id": "company",
+      "name": "Search company information",
+      "type": "opengtmOperation",
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "research.company"
+      }
+    },
+    {
+      "id": "person",
+      "name": "Search professional information where available",
+      "type": "opengtmOperation",
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "research.person",
+        "optional": true
+      }
+    },
+    {
+      "id": "news",
+      "name": "Extract company news",
+      "type": "opengtmOperation",
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "research.news"
+      }
+    },
+    {
+      "id": "hiring",
+      "name": "Retrieve hiring information",
+      "type": "opengtmOperation",
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "operation": "research.hiring"
+      }
+    },
+    {
+      "id": "sources",
+      "name": "Extract relevant source material",
+      "type": "opengtmOperation",
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "operation": "research.sources"
+      }
+    },
+    {
+      "id": "ai",
+      "name": "Send evidence to MiniMax",
+      "type": "opengtmOperation",
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "research.minimax",
+        "optional": true
+      }
+    },
+    {
+      "id": "signals",
+      "name": "Identify buying signals",
+      "type": "opengtmOperation",
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "operation": "research.signals"
+      }
+    },
+    {
+      "id": "save",
+      "name": "Save research report",
+      "type": "opengtmOperation",
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "operation": "research.save"
+      }
+    },
+    {
+      "id": "handoff",
+      "name": "Trigger personalization",
+      "type": "opengtmTrigger",
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "event": "research.completed"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "trigger",
+      "to": "company"
+    },
+    {
+      "from": "company",
+      "to": "person"
+    },
+    {
+      "from": "person",
+      "to": "news"
+    },
+    {
+      "from": "news",
+      "to": "hiring"
+    },
+    {
+      "from": "hiring",
+      "to": "sources"
+    },
+    {
+      "from": "sources",
+      "to": "ai"
+    },
+    {
+      "from": "ai",
+      "to": "signals"
+    },
+    {
+      "from": "signals",
+      "to": "save"
+    },
+    {
+      "from": "save",
+      "to": "handoff"
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "notes": "Implemented natively by backend/src/modules/research/agent.ts and backend/src/workers/workflows.ts (workflowResearch). Research runs only on qualified leads; every source URL that MiniMax cites is validated against research_sources and un-retrieved URLs are dropped."
+}

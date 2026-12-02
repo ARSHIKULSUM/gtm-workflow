@@ -384,6 +384,153 @@ export const mergeLog = sqliteTable(
   (t) => [index('idx_merge_entity').on(t.entityType)],
 );
 
+// ---------------------------------------------- Part 2: product profiles
+export const productProfiles = sqliteTable(
+  'product_profiles',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    description: text('description'),
+    targetCustomer: text('target_customer'),
+    useCases: text('use_cases', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    problemsSolved: text('problems_solved', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    keyBenefits: text('key_benefits', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    differentiators: text('differentiators', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    features: text('features', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    caseStudies: text('case_studies', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    valueProposition: text('value_proposition'),
+    preferredCta: text('preferred_cta'),
+    brandVoice: text('brand_voice'),
+    emailTone: text('email_tone'),
+    isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+    createdAt: text('created_at').notNull().default(now),
+    updatedAt: text('updated_at').notNull().default(now),
+  },
+  (t) => [index('idx_products_active').on(t.isActive)],
+);
+
+// --------------------------------------------- Part 2: research and signals
+export const researchReports = sqliteTable(
+  'research_reports',
+  {
+    id: text('id').primaryKey(),
+    companyId: text('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
+    contactId: text('contact_id').references(() => contacts.id, { onDelete: 'cascade' }),
+    icpProfileId: text('icp_profile_id').references(() => icpProfiles.id, { onDelete: 'cascade' }),
+    status: text('status').notNull().default('completed'),
+    companySummary: text('company_summary'),
+    personSummary: text('person_summary'),
+    outreachAngle: text('outreach_angle'),
+    missingInformation: text('missing_information', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    sourcesCount: integer('sources_count').notNull().default(0),
+    signalsCount: integer('signals_count').notNull().default(0),
+    aiStatus: text('ai_status'),
+    aiModel: text('ai_model'),
+    promptTokens: integer('prompt_tokens'),
+    completionTokens: integer('completion_tokens'),
+    providers: text('providers', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    error: text('error'),
+    startedAt: text('started_at'),
+    completedAt: text('completed_at'),
+    createdAt: text('created_at').notNull().default(now),
+  },
+  (t) => [
+    index('idx_research_contact').on(t.contactId),
+    index('idx_research_company').on(t.companyId),
+    index('idx_research_created').on(t.createdAt),
+  ],
+);
+
+export const researchSources = sqliteTable(
+  'research_sources',
+  {
+    id: text('id').primaryKey(),
+    reportId: text('report_id').notNull().references(() => researchReports.id, { onDelete: 'cascade' }),
+    companyId: text('company_id'),
+    contactId: text('contact_id'),
+    provider: text('provider').notNull(),
+    sourceType: text('source_type').notNull(),
+    title: text('title'),
+    url: text('url').notNull(),
+    publishedAt: text('published_at'),
+    snippet: text('snippet'),
+    relevance: real('relevance').notNull().default(0),
+    isPersonLevel: integer('is_person_level', { mode: 'boolean' }).notNull().default(false),
+    retrievedAt: text('retrieved_at').notNull().default(now),
+  },
+  (t) => [
+    index('idx_research_sources_report').on(t.reportId),
+    index('idx_research_sources_url').on(t.url),
+  ],
+);
+
+export const buyingSignals = sqliteTable(
+  'buying_signals',
+  {
+    id: text('id').primaryKey(),
+    companyId: text('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
+    contactId: text('contact_id').references(() => contacts.id, { onDelete: 'cascade' }),
+    reportId: text('report_id').references(() => researchReports.id, { onDelete: 'cascade' }),
+    signalType: text('signal_type').notNull(),
+    title: text('title').notNull(),
+    description: text('description'),
+    evidence: text('evidence'),
+    sourceUrl: text('source_url'),
+    sourceTitle: text('source_title'),
+    publishedAt: text('published_at'),
+    discoveredAt: text('discovered_at').notNull().default(now),
+    interpretation: text('interpretation'),
+    relevanceScore: integer('relevance_score').notNull().default(0),
+    recencyScore: integer('recency_score').notNull().default(0),
+    evidenceQuality: integer('evidence_quality').notNull().default(0),
+    confidence: integer('confidence').notNull().default(0),
+    priorityScore: integer('priority_score').notNull().default(0),
+    status: text('status').notNull().default('new'),
+    aiStatus: text('ai_status'),
+    createdAt: text('created_at').notNull().default(now),
+  },
+  (t) => [
+    index('idx_signals_company').on(t.companyId),
+    index('idx_signals_contact').on(t.contactId),
+    index('idx_signals_type').on(t.signalType),
+    index('idx_signals_priority').on(t.priorityScore),
+  ],
+);
+
+export const emailDrafts = sqliteTable(
+  'email_drafts',
+  {
+    id: text('id').primaryKey(),
+    contactId: text('contact_id').notNull().references(() => contacts.id, { onDelete: 'cascade' }),
+    companyId: text('company_id'),
+    icpProfileId: text('icp_profile_id'),
+    reportId: text('report_id').references(() => researchReports.id, { onDelete: 'set null' }),
+    signalId: text('signal_id').references(() => buyingSignals.id, { onDelete: 'set null' }),
+    productProfileId: text('product_profile_id').references(() => productProfiles.id, { onDelete: 'set null' }),
+    subject: text('subject'),
+    body: text('body'),
+    personalizationAngle: text('personalization_angle'),
+    supportingEvidence: text('supporting_evidence', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    sourceUrls: text('source_urls', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    qualityScore: integer('quality_score').notNull().default(0),
+    qualityChecks: text('quality_checks', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    status: text('status').notNull().default('draft'),
+    generator: text('generator').notNull().default('deterministic'),
+    aiStatus: text('ai_status'),
+    model: text('model'),
+    reviewRequired: integer('review_required', { mode: 'boolean' }).notNull().default(true),
+    wordCount: integer('word_count').notNull().default(0),
+    isCurrent: integer('is_current', { mode: 'boolean' }).notNull().default(true),
+    createdAt: text('created_at').notNull().default(now),
+    updatedAt: text('updated_at').notNull().default(now),
+  },
+  (t) => [
+    index('idx_drafts_contact').on(t.contactId),
+    index('idx_drafts_status').on(t.status),
+    index('idx_drafts_created').on(t.createdAt),
+  ],
+);
+
 // ------------------------------------------------------------- HTTP cache
 export const httpCache = sqliteTable(
   'http_cache',

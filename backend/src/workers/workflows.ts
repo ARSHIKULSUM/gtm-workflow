@@ -5,6 +5,8 @@ import { discoverCompanies } from '../modules/discovery/company-discovery.js';
 import { discoverPeople } from '../modules/discovery/people-discovery.js';
 import { enrichCompany, enrichContact } from '../modules/enrichment/enrichment.js';
 import { qualifyContact } from '../modules/qualification/qualification.js';
+import { researchContact } from '../modules/research/agent.js';
+import { generateDraft } from '../modules/outreach/generator.js';
 import { enqueueJob, type JobPayload, type JobType } from './queue.js';
 
 const log = logger.child('workflows');
@@ -98,14 +100,92 @@ export async function workflowEnrichContact(payload: JobPayload): Promise<Workfl
   };
 }
 
+/** Workflow D - research a qualified lead (Part 2). */
+export async function workflowResearch(payload: JobPayload): Promise<WorkflowResult> {
+  if (!payload.contactId) throw new Error('contactId is required');
+  const result = await researchContact({
+    contactId: payload.contactId,
+    icpId: payload.icpId ?? null,
+    force: payload.force === true,
+  });
+  // The detected signals change the ICP score, so the contact is re-scored.
+  // A failure here must not lose the research report, so it is caught.
+  let requalified: { score: number; category: string } | null = null;
+  if (payload.icpId && result.status === 'completed') {
+    try {
+      const qualification = await qualifyContact(payload.contactId, payload.icpId);
+      requalified = { score: qualification.score, category: qualification.category };
+    } catch (error) {
+      log.warn('could not re-score the contact after research', {
+        contactId: payload.contactId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  const followUps =
+    result.status === 'completed' && result.signals > 0
+      ? [{ type: 'GENERATE_OUTREACH' as JobType, payload: { contactId: payload.contactId, icpId: payload.icpId }, count: 1 }]
+      : [];
+  return {
+    summary:
+      'Researched the lead with ' +
+      result.providers.join(', ') +
+      ' - ' +
+      result.sources +
+      ' sources, ' +
+      result.signals +
+      ' buying signals (ai: ' +
+      result.aiStatus +
+      ')' +
+      (requalified ? ', ICP score now ' + requalified.score + ' (' + requalified.category + ')' : ''),
+    details: { ...(result as unknown as Record<string, unknown>), requalified },
+    followUps,
+    status: result.status === 'completed' ? 'completed' : 'requires_review',
+  };
+}
+
+/** Workflow E - personalized outreach draft (Part 2). */
+export async function workflowPersonalization(payload: JobPayload): Promise<WorkflowResult> {
+  if (!payload.contactId) throw new Error('contactId is required');
+  const draft = await generateDraft({
+    contactId: payload.contactId,
+    icpId: payload.icpId ?? null,
+    productProfileId: (payload.productProfileId as string | undefined) ?? null,
+    signalId: (payload.signalId as string | undefined) ?? null,
+  });
+  return {
+    summary:
+      'Draft generated (' +
+      draft.generator +
+      ', quality ' +
+      draft.quality.score +
+      '/100) - a human has to approve it before it can be sent',
+    details: {
+      draftId: draft.id,
+      subject: draft.subject,
+      generator: draft.generator,
+      aiStatus: draft.aiStatus,
+      qualityScore: draft.quality.score,
+      criticalFailures: draft.quality.criticalFailures,
+      sourceUrls: draft.sourceUrls,
+    },
+    followUps: [],
+    status: draft.quality.criticalFailures.length ? 'requires_review' : 'completed',
+  };
+}
+
 /** Workflow C - qualification against the ICP. */
 export async function workflowQualify(payload: JobPayload): Promise<WorkflowResult> {
   if (!payload.contactId || !payload.icpId) throw new Error('contactId and icpId are required');
   const result = await qualifyContact(payload.contactId, payload.icpId);
+  const followUps =
+    result.category === 'qualified'
+      ? [{ type: 'RESEARCH_LEAD' as JobType, payload: { contactId: payload.contactId, icpId: payload.icpId }, count: 1 }]
+      : [];
   return {
     summary: 'Scored ' + result.score + '/100 (' + result.category + ')',
     details: result as unknown as Record<string, unknown>,
-    followUps: [],
+    followUps,
     status: result.category === 'pending' ? 'requires_review' : 'completed',
   };
 }

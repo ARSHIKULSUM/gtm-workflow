@@ -15,7 +15,8 @@ npm run db:migrate
 ```
 
 `npm install` covers both workspaces (`backend`, `frontend`). The SQLite file is created at
-`backend/data/opengtm.db`.
+`backend/data/opengtm.db`. Migration `003_part2.sql` creates the five Part 2 tables
+(`product_profiles`, `research_reports`, `research_sources`, `buying_signals`, `email_drafts`).
 
 ## Configure
 
@@ -25,18 +26,39 @@ cp backend/.env.example backend/.env
 
 Every variable is optional. Without any key the system still discovers companies from Wikipedia
 and Wikidata, crawls their public websites, detects technologies, verifies email domains with DNS
-and MX, and scores leads deterministically.
+and MX, scores leads deterministically, researches a company from its own pages and detects buying
+signals with the deterministic engine.
 
 Add keys only for the providers you actually want to use:
 
 ```bash
-MINIMAX_API_KEY=...      # qualitative ICP analysis
+MINIMAX_API_KEY=...      # qualitative ICP analysis, research interpretation, email writing
 APOLLO_API_KEY=...       # Apollo people and company search
 HUNTER_API_KEY=...       # published mailbox discovery and verification
+TAVILY_API_KEY=...       # optional web search for research
+EXA_API_KEY=...          # optional web search for research
+FIRECRAWL_API_KEY=...    # optional page extraction for research
 APIFY_TOKEN=...          # optional Apify Actors (see below)
 ```
 
 Never commit `backend/.env`. It is git-ignored and is read only by the backend process.
+
+### Optional: MiniMax
+
+MiniMax is used for qualitative work only - it interprets the research evidence, interprets the
+buying signals and writes the email. It never decides which leads qualify, never filters, sorts or
+deduplicates, and never invents a source.
+
+Without the key the system still works:
+
+| Step | With MiniMax | Without MiniMax |
+|---|---|---|
+| ICP qualification | `0.7 x deterministic + 0.3 x AI` | deterministic score only, `ai_status` records why |
+| Research analysis | summary, person summary, outreach angle, missing information | `ai_status: no_model`, no interpretation is invented |
+| Buying signals | detected from evidence, interpreted by the model | detected from evidence, `interpretation` stays `null` |
+| Email | written by the model | written by the fallback composer, labelled `generator: deterministic`, `ai_status: no_model` |
+
+The fallback is always labelled. It is never presented as AI output.
 
 ### Optional: the Apify providers
 
@@ -79,13 +101,33 @@ is required. Set `API_PROXY_TARGET` if the backend runs elsewhere.
 4. Open a company to see the enrichment inspector, detected technologies and the evidence behind
    every field. Use **Find decision-makers** to find people, then score them against the ICP.
 
+## First Part 2 run
+
+1. Go to **Product profiles** and create the product you sell: name, target customer, use cases,
+   problems solved, key benefits, differentiators, features, case studies, value proposition, CTA,
+   brand voice and email tone. The email writer needs this - without a profile there is nothing to
+   position the product with.
+2. Go to **Research**. Every qualified contact is listed with its research state. Press **Research**
+   on a contact to run the agent.
+3. Open a research report to see the sources, the detected buying signals and their scores. A
+   signal is always an **interpretation of public evidence**, never a confirmed problem.
+4. Go to **Outreach**. A draft appears with its quality score, the ten individual checks and the
+   sources it cites. Edit, regenerate, approve or reject it.
+5. Approved drafts can be exported as CSV from **Outreach -> Export CSV**.
+
+Sending is not implemented. The system stops at the approval step on purpose.
+
 ## Verify the installation
 
 ```bash
-npm test -w backend      # 76 unit and integration tests
-npm run demo -w backend -- --count 6   # full pipeline against live public sources
-npm run build            # type-checks and builds the backend and the frontend
+npm test -w backend                        # 115 unit and integration tests
+npm run demo -w backend -- --count 6       # Part 1 pipeline against live public sources
+npm run demo:part2 -w backend -- --domain customer.io   # Part 2 chain against a live site
+npm run build                              # type-checks and builds the backend and the frontend
 ```
+
+The Part 2 demo works against any domain. If the company is not in the database yet it is added
+and enriched with the Part 1 pipeline first, so no preparation is needed.
 
 ## Useful commands
 
@@ -95,7 +137,9 @@ npm run build            # type-checks and builds the backend and the frontend
 | `npm run db:reset -w backend` | Drop and recreate every table |
 | `npm run seed -w backend` | Create the example ICP profile |
 | `npm test -w backend` | Vitest suite |
-| `npm run demo -w backend` | End-to-end pipeline with live data |
+| `npm run demo -w backend` | End-to-end Part 1 pipeline with live data |
+| `npm run demo:part2 -w backend` | Part 2 research, signals and outreach for one company |
+| `npm run smoke -w backend` | Start the API and exercise every endpoint |
 | `npm run typecheck` | TypeScript check for both workspaces |
 
 ## Resetting

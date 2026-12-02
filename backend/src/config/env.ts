@@ -113,6 +113,15 @@ const schema = z.object({
   QUAL_WEIGHT_TECHNOLOGY: z.coerce.number().default(15),
   QUAL_WEIGHT_ROLE: z.coerce.number().default(15),
   QUAL_WEIGHT_BUYING_SIGNAL: z.coerce.number().default(10),
+  // --- Part 2: research, signals and outreach ---------------------------------
+  RESEARCH_MAX_ITEMS: z.coerce.number().int().positive().default(25),
+  RESEARCH_MAX_PAGES: z.coerce.number().int().positive().default(6),
+  RESEARCH_MAX_REQUESTS_PER_LEAD: z.coerce.number().int().positive().default(12),
+  OUTREACH_MAX_RESEARCH_AGE_DAYS: z.coerce.number().int().positive().default(30),
+  OUTREACH_MIN_WORDS: z.coerce.number().int().positive().default(40),
+  OUTREACH_MAX_WORDS: z.coerce.number().int().positive().default(150),
+  OUTREACH_APPROVAL_REQUIRED: boolFlag(true),
+
   QUAL_QUALIFIED_THRESHOLD: z.coerce.number().default(80),
   QUAL_REVIEW_THRESHOLD: z.coerce.number().default(60),
 });
