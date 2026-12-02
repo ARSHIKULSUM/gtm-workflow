@@ -33,12 +33,20 @@ const boolFlag = (fallback: boolean) =>
     z.boolean().default(fallback),
   );
 
+/**
+ * True on Vercel: functions run on an ephemeral, read-only filesystem and
+ * have no long-lived process, so a couple of defaults change (see docs/setup.md).
+ */
+const isServerless = Boolean(process.env.VERCEL);
+
 const schema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   HOST: z.string().default('0.0.0.0'),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
-  DATABASE_URL: z.string().default('./data/opengtm.db'),
+  // A Vercel function can only write to /tmp and the file does not survive a
+  // cold start, so the database lives there by default (docs/setup.md).
+  DATABASE_URL: z.string().default(isServerless ? '/tmp/opengtm.db' : './data/opengtm.db'),
 
   MINIMAX_API_KEY: optionalString,
   MINIMAX_API_BASE_URL: z.string().default('https://api.minimax.io/v1'),
@@ -102,7 +110,9 @@ const schema = z.object({
   RESPECT_ROBOTS_TXT: boolFlag(true),
   HTTP_USER_AGENT: z.string().default('OpenGTM/0.1 (+https://github.com/opengtm)'),
 
-  WORKER_ENABLED: boolFlag(true),
+  // A serverless function is not a long-lived process, so the polling worker
+  // stays off there and the explicit /api/.../run endpoints are used instead.
+  WORKER_ENABLED: boolFlag(!isServerless),
   WORKER_POLL_MS: z.coerce.number().int().positive().default(3000),
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(2),
 

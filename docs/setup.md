@@ -92,9 +92,55 @@ npm run dev:api   # http://localhost:4000  - REST API + background worker
 npm run dev:web   # http://localhost:3000  - dashboard
 ```
 
-The dashboard proxies `/api/*` to the backend through Next.js rewrites, so no CORS configuration
-is required. Set `API_PROXY_TARGET` if the backend runs elsewhere.
+The dashboard proxies `/api/*` to the backend at runtime (`frontend/app/api/[...path]/route.ts`),
+so no CORS configuration is required. The proxy uses `API_PROXY_TARGET` when it is set, and
+`npm run dev` sets it for you.
 
+## Deploy on Vercel
+
+The repository is configured as a **multi-service Vercel project**; `vercel.json` in the repository
+root is the whole configuration:
+
+| Service | Root | Public | Purpose |
+|---|---|---|---|
+| `frontend` | `frontend/` | yes - every path (`/(.*)`) | Next.js dashboard; proxies `/api/*` to the backend |
+| `backend` | `backend/` | no - internal only | Fastify API |
+
+The frontend declares a **service binding** to the backend:
+
+```json
+{ "type": "service", "service": "backend", "format": "url", "env": "BACKEND_URL" }
+```
+
+The binding is injected into the frontend service at runtime, inside the function only. It is never
+available during a build and never in middleware, which is why the proxy is a route handler
+(`frontend/app/api/[...path]/route.ts`) and not a rewrite in `next.config.mjs`.
+
+Rules and gotchas:
+
+- **Never set `BACKEND_URL` yourself.** A manually set environment variable wins over the binding
+  and the proxy would call the wrong host. Use `API_PROXY_TARGET` for local development.
+- **The database is ephemeral.** A function can only write to `/tmp`, and that directory does not
+  survive a cold start, so `DATABASE_URL` defaults to `/tmp/opengtm.db` on Vercel and every cold
+  start begins with an empty database. For real data, point `DATABASE_URL` at a hosted database or
+  run the backend where the disk persists - that is a deployment decision, not a code default.
+- **The background worker is off.** `WORKER_ENABLED` defaults to `false` on Vercel, because a
+  function is not a long-lived process. Run work through the explicit endpoints
+  (`POST /api/discovery/companies/run`, `POST /api/research/run`,
+  `POST /api/research/:contactId/run`) or add a Vercel cron later.
+- **Migrations travel with the bundle.** The SQL files stay in `database/migrations/`; the backend
+  build copies them to `dist/database/migrations` so a function bundle can trace them.
+- **Native modules.** `better-sqlite3` is compiled by the Node builder of Vercel. Verify it on the
+  first deployment - the local `npm run smoke` only proves the local build.
+
+Test the whole topology locally with the Vercel CLI, which injects the binding the same way:
+
+```bash
+npx vercel dev
+```
+
+Secrets stay in the project environment variables (MiniMax, Apify, Apollo, ...). Nothing secret is
+committed, and `BACKEND_URL` is the only variable the platform sets for you.
 ## First run
 
 1. Open <http://localhost:3000> and go to **ICP profiles**.

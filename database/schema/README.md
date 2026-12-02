@@ -1,7 +1,9 @@
 # Database schema
 
 The canonical schema lives in `backend/src/database/schema.ts` (Drizzle ORM). The SQL files in
-`database/migrations/` are what the backend actually applies at start-up.
+`database/migrations/` are what the backend actually applies at start-up. The backend build copies
+them to `dist/database/migrations`, because a serverless bundle can only contain files from inside
+the service root.
 
 | Table | Purpose | Key relationships |
 |---|---|---|

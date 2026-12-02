@@ -11,3 +11,4 @@ backend/data/*.db-*
 .DS_Store
 coverage/
 *.tsbuildinfo
+.vercel

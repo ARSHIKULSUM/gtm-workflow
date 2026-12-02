@@ -5,8 +5,19 @@ import { logger } from './utils/logger.js';
 
 const log = logger.child('http');
 
-export async function buildApp(): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false, bodyLimit: 5 * 1024 * 1024 });
+/**
+ * Options shared by every Fastify instance.
+ *
+ * This module deliberately lives outside Vercel's entrypoint candidate names
+ * (app / index / server): the file Vercel loads has to be the one that imports
+ * "fastify", so the shared setup lives here and src/index.ts imports it.
+ */
+export const APP_OPTIONS = { logger: false as const, bodyLimit: 5 * 1024 * 1024 };
+
+/**
+ * Attach CORS, error handling and every API route to an existing instance.
+ */
+export async function configureApp(app: FastifyInstance): Promise<void> {
   await app.register(cors, { origin: true });
 
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
@@ -28,5 +39,4 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   await registerRoutes(app);
-  return app;
 }

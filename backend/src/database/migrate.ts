@@ -1,14 +1,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { backendRoot, repoRoot, sqlite } from './client.js';
 import { logger } from '../utils/logger.js';
 
 const log = logger.child('migrate');
 
+/**
+ * Locate the plain SQL migration files.
+ *
+ * The canonical location is the repository folder "database/migrations". A
+ * serverless bundle cannot read files from outside the service root, so the
+ * build copies them next to the compiled migration runner
+ * ("dist/database/migrations", see backend/scripts/copy-migrations.mjs). That
+ * first candidate is a static path, which is what lets the bundler trace the
+ * .sql files into the function.
+ */
 export function resolveMigrationsDir(): string {
   const candidates = [
-    path.join(repoRoot, 'database', 'migrations'),
+    fileURLToPath(new URL('./migrations/', import.meta.url)),
     path.join(backendRoot, 'database', 'migrations'),
+    path.join(repoRoot, 'database', 'migrations'),
     path.join(process.cwd(), 'database', 'migrations'),
   ];
   for (const candidate of candidates) {

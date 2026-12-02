@@ -1,11 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  // Proxy /api/* to the backend so the browser never makes a cross-origin request.
-  async rewrites() {
-    const target = process.env.API_PROXY_TARGET || 'http://127.0.0.1:4000';
-    return [{ source: '/api/:path*', destination: target + '/api/:path*' }];
-  },
+  // "/api/*" is NOT proxied here: a rewrite in next.config.mjs is resolved while
+  // the app is built, and a Vercel service binding is only available at runtime.
+  // The proxy in app/api/[...path]/route.ts forwards those calls to the backend
+  // service using the bound BACKEND_URL instead.
 };
 
 export default nextConfig;

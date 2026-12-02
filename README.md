@@ -125,6 +125,50 @@ npm run smoke
 
 ---
 
+---
+
+## Deploy on Vercel (one project, two services)
+
+The repository deploys as **one Vercel project with two services**. `vercel.json` in the repository
+root is the whole configuration:
+
+| Service | Root | Public | What it serves |
+|---|---|---|---|
+| `frontend` | `frontend/` | yes - every path (`/(.*)`) | the Next.js dashboard, plus the `/api/*` proxy to the backend |
+| `backend` | `backend/` | no - internal only | the Fastify API |
+
+The frontend calls the backend over a **service binding**, declared on the calling service:
+
+```json
+"bindings": [
+  { "type": "service", "service": "backend", "format": "url", "env": "BACKEND_URL" }
+]
+```
+
+Vercel injects the internal URL of the backend into `BACKEND_URL` **at runtime, inside the
+function only** - never during a build and never in middleware. That is why the proxy is a route
+handler (`frontend/app/api/[...path]/route.ts`) and not a rewrite in `next.config.mjs`: it reads
+the bound variable when a request arrives, forwards `/api/*` to the backend, and the browser only
+ever talks to one origin.
+
+Do **not** set `BACKEND_URL` in the project environment variables: a manually set value wins over
+the binding and the proxy would call the wrong host. Use `API_PROXY_TARGET` for local development.
+
+Two Vercel-specific behaviours are handled in the code:
+
+- **Database**: the filesystem of a function is read-only except `/tmp`, and that directory does
+  not survive a cold start, so `DATABASE_URL` defaults to `/tmp/opengtm.db` on Vercel. The data is
+  therefore ephemeral - read [docs/setup.md](docs/setup.md#deploy-on-vercel) before using it with
+  real data.
+- **Background worker**: a function is not a long-lived process, so `WORKER_ENABLED` defaults to
+  `false` on Vercel. Run work through the explicit `POST /api/discovery/companies/run`,
+  `POST /api/research/run` and `POST /api/research/:contactId/run` endpoints instead.
+
+Test the whole topology locally with the Vercel CLI, which injects the binding the same way:
+
+```bash
+npx vercel dev
+```
 ## The Part 2 chain
 
 ```
@@ -213,6 +257,7 @@ opengtm/
     scripts/          demo-part1.ts, demo-part2.ts, demo-loom.ts - end-to-end runs against live sources
   frontend/           Next.js 15 + React 19 + Tailwind dashboard
   database/           SQL migrations applied by the backend
+  vercel.json         Multi-service Vercel project: frontend (public) + backend (internal)
   workflows/          Workflow definitions for n8n or the built-in worker
   docs/               Architecture, setup, integrations, error handling
 ```
