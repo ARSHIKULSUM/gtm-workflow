@@ -166,6 +166,31 @@ problem is the missing prebuilt binary, not a permissions or script issue.
 Check `backend/.env` and run `npm run db:migrate` first - the database file
 is created by the migration, not by the server.
 
+## Dependency audit
+
+`npm audit` reports findings in the dependency tree. They have been reviewed and the
+relevant ones are handled. **Do not run `npm audit fix --force`**: every fix it offers is a
+semver major jump (Next 15 to 16, zod 3 to 4, drizzle-orm 0.38 to 0.45, vitest 2 to 5,
+wappalyzer 6 to 7) and would break a build that is currently verified.
+
+| Finding | Severity | Does it apply here? |
+|---|---|---|
+| `postcss` - arbitrary file read through `sourceMappingURL`, XSS in `stringify` | high | **Fixed.** `postcss` is pinned to `^8.5.34` with an npm `override`, which also clears the `next` advisory it caused. The override applies on a fresh install |
+| `drizzle-orm` - SQL injection through unescaped identifiers | high | No. The advisory needs identifiers built from user input. Every query goes through the parameterised query builder and the code contains no `sql.raw()` |
+| `zod` - memory exhaustion on oversized collections | high | No. zod only parses the environment at start-up; no request body is validated with it |
+| `wappalyzer` and its dependencies `puppeteer`, `extract-zip`, `tar-fs`, `ws` | high | No. Only the static technology database is used. The browser and archive handling paths are never called |
+| `vitest`, `tinypool`, `vite` | critical | No. These affect the Vitest UI server and its worker options. The suite runs with `vitest run` and no UI server |
+
+The findings that remain come from development dependencies and are not reachable the way
+the advisories describe.
+
+**npm warns that install scripts were not run**
+
+Recent npm versions ask before running a package's install script. For this project the
+warning is harmless: `esbuild` and `puppeteer` obtain their binaries from optional
+platform packages. The build and the complete test suite pass with every install script
+disabled, which was verified with `npm ci --ignore-scripts`.
+
 ## Resetting
 
 ```bash
