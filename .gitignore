@@ -10,3 +10,4 @@ backend/data/*.db-journal
 backend/data/*.db-*
 .DS_Store
 coverage/
+*.tsbuildinfo
