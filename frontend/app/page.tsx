@@ -58,6 +58,9 @@ export default function DashboardPage() {
 
   const configured = Object.entries(providers).filter(([, value]) => value).map(([key]) => key);
   const optional = Object.entries(providers).filter(([, value]) => !value).map(([key]) => key);
+  // A fresh clone has no database: the file is not part of the repository, so
+  // every number is zero until the pipeline has run once.
+  const empty = overview.companiesDiscovered === 0 && overview.contactsDiscovered === 0;
 
   return (
     <div className="space-y-6">
@@ -67,6 +70,21 @@ export default function DashboardPage() {
           Discovery, multi-source enrichment, verification and ICP qualification results stored locally in SQLite.
         </p>
       </div>
+
+      {empty ? (
+        <div className="card border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-medium">This workspace has an empty database.</p>
+          <p className="mt-1 text-amber-800">
+            The SQLite file is not part of the repository, so a fresh clone starts with nothing in it. Run the
+            demo once to fill the workspace with real accounts, sources, signals and an approved draft:
+          </p>
+          <pre className="mt-2 overflow-x-auto rounded bg-amber-100 px-3 py-2 text-xs text-amber-900">npm run demo:loom -w backend</pre>
+          <p className="mt-2 text-xs text-amber-700">
+            It takes about four minutes because it crawls public pages. To start from scratch instead, create an
+            ICP profile and press <span className="font-medium">Discover</span>.
+          </p>
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <StatCard label="Companies discovered" value={overview.companiesDiscovered} />
