@@ -55,7 +55,7 @@ function wikwiktextSlice(text: string, start: number, end: number): string {
   return text.slice(start, end + 1);
 }
 
-function parseEmployeeCount(raw: string | undefined): number | null {
+export function parseEmployeeCount(raw: string | undefined): number | null {
   if (!raw) return null;
   const match = raw.replace(/,/g, '').match(/(\d{1,7})/);
   if (!match || !match[1]) return null;

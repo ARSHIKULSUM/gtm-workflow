@@ -44,8 +44,11 @@ function cleanDomain(value: string): string {
 
 /** Add a company the way a user would: by domain, before any enrichment. */
 function createCompanyFromDomain(domain: string, name: string | null): typeof schema.companies.$inferSelect {
-  const label = name ?? (domain.split('.')[0] ?? domain).replace(/[-_]+/g, ' ');
-  const displayName = label.replace(/\b\w/g, (char) => char.toUpperCase());
+  // The full host is the safest name for a company that is not in the
+  // database yet ("customer.io" -> "Customer.io"). It is refined later by
+  // enrichment if the site publishes a better name.
+  const label = name ?? domain;
+  const displayName = label.charAt(0).toUpperCase() + label.slice(1);
   const now = new Date().toISOString();
   const id = newId('cmp');
   db.insert(schema.companies)

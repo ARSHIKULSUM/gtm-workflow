@@ -3,9 +3,10 @@ import { db, schema } from '../../database/client.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
 import { normalizeDomain } from '../../utils/domain.js';
+import { normalizeCompanyName } from '../../utils/text.js';
 import { crawlCompanySite, type FetchedPage } from '../../integrations/website/fetcher.js';
 import { detectTechnologies } from '../../integrations/tech/wappalyzer.js';
-import { parseInfobox } from '../../integrations/wikipedia/wikipedia.js';
+import { parseEmployeeCount, parseInfobox } from '../../integrations/wikipedia/wikipedia.js';
 import { searchCompaniesOnApollo, isApolloAvailable } from '../../integrations/apollo/apollo.js';
 import { httpRequest } from '../../integrations/http/client.js';
 import { listFieldEvidence } from '../verification/field-store.js';
@@ -293,11 +294,40 @@ export class WebsiteProvider implements EnrichmentProvider {
 // ---------------------------------------------------------------------------
 // 4. Public encyclopedia data
 // ---------------------------------------------------------------------------
+
+/**
+ * Does this Wikipedia article describe the same company?
+ *
+ * The encyclopedia search returns the closest article by title, which is not
+ * always the same company: a rebrand, a name change or a shared name can point
+ * at a different firm. The article is only used when its own website matches
+ * the company domain, or, when there is no domain to compare, when the names
+ * match. A mismatch means the article is skipped rather than misattributed.
+ */
+export function articleMatchesCompany(
+  title: string,
+  infobox: Record<string, string>,
+  company: { name: string; domain?: string | null; website?: string | null },
+): boolean {
+  const articleDomain = normalizeDomain(infobox.website || infobox.url || '');
+  const companyDomain = normalizeDomain(company.domain || company.website || '');
+  if (articleDomain && companyDomain) {
+    return (
+      articleDomain === companyDomain ||
+      articleDomain.endsWith('.' + companyDomain) ||
+      companyDomain.endsWith('.' + articleDomain)
+    );
+  }
+  const articleName = normalizeCompanyName(infobox.name || title);
+  const companyName = normalizeCompanyName(company.name);
+  if (!articleName || !companyName) return false;
+  return articleName === companyName || articleName.includes(companyName) || companyName.includes(articleName);
+}
 export class WikipediaProvider implements EnrichmentProvider {
   readonly name = 'wikipedia';
   readonly priority = 4;
 
-  private async infoboxByName(name: string): Promise<Record<string, string> | null> {
+  private async articleForName(name: string): Promise<{ title: string; infobox: Record<string, string> } | null> {
     try {
       const searchQuery = new URLSearchParams({
         action: 'query', list: 'search', srsearch: name + ' company', srlimit: '3', format: 'json', formatversion: '2',
@@ -321,18 +351,28 @@ export class WikipediaProvider implements EnrichmentProvider {
       if (!res.ok) return null;
       const page = JSON.parse(res.body)?.query?.pages?.[0];
       const wikitext = page?.revisions?.[0]?.slots?.main?.content ?? '';
-      return parseInfobox(wikitext);
+      return { title: String(title), infobox: parseInfobox(wikitext) };
     } catch {
       return null;
     }
   }
 
   async enrichCompany(company: CompanyRecord): Promise<EnrichmentCandidate[]> {
-    const infobox = await this.infoboxByName(company.name);
-    if (!infobox) return [];
+    const article = await this.articleForName(company.name);
+    if (!article) return [];
+    if (!articleMatchesCompany(article.title, article.infobox, company)) {
+      log.info('wikipedia article describes another company, skipped', {
+        company: company.name,
+        domain: company.domain ?? null,
+        article: article.title,
+      });
+      return [];
+    }
+    const infobox = article.infobox;
     const out: EnrichmentCandidate[] = [];
     if (infobox.industry) out.push({ field: 'industry', value: infobox.industry, source: this.name });
-    if (infobox.num_employees) out.push({ field: 'employeeCount', value: infobox.num_employees.replace(/[^\d]/g, ''), source: this.name });
+    const employees = parseEmployeeCount(infobox.num_employees || infobox.employees);
+    if (employees !== null) out.push({ field: 'employeeCount', value: employees, source: this.name });
     if (infobox.location) out.push({ field: 'headquarters', value: infobox.location, source: this.name });
     if (infobox.website) out.push({ field: 'website', value: infobox.website, source: this.name });
     return out;
