@@ -53,7 +53,7 @@ can always answer "where did this come from?".
 
 ```bash
 git clone <repo> && cd opengtm
-npm install                 # installs the backend and frontend workspaces
+npm install                 # installs the backend and frontend workspaces (Node 22+, no compiler needed)
 cp backend/.env.example backend/.env   # optional - every key is optional
 npm run db:migrate          # creates backend/data/opengtm.db
 npm run seed                # optional: example ICP profile

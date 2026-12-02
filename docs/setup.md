@@ -2,9 +2,12 @@
 
 ## Requirements
 
-- Node.js 20 or newer (developed on 22.19)
+- Node.js 22 or newer (verified on 22.19 and 26.14; `.nvmrc` pins 22)
 - npm 10 or newer
-- No database server, no Docker, no paid accounts
+- No database server, no Docker, no paid accounts and **no C++ toolchain**
+
+The SQLite driver (`better-sqlite3`) ships prebuilt binaries for macOS, Linux
+and Windows inside the package, so `npm install` never compiles anything.
 
 ## Install
 
@@ -141,6 +144,27 @@ and enriched with the Part 1 pipeline first, so no preparation is needed.
 | `npm run demo:part2 -w backend` | Part 2 research, signals and outreach for one company |
 | `npm run smoke -w backend` | Start the API and exercise every endpoint |
 | `npm run typecheck` | TypeScript check for both workspaces |
+
+## Troubleshooting
+
+**`npm install` fails while building `better-sqlite3`**
+
+The driver has no prebuilt binary for the Node version in use and falls back to
+compiling from source, which fails against the V8 headers of recent Node
+releases. The fix is Node 22 or newer:
+
+```bash
+nvm install 22 && nvm use 22
+rm -rf node_modules package-lock.json && npm install
+```
+
+Node 22, 24 and 26 are all supported. `npm i -f` does not help here: the
+problem is the missing prebuilt binary, not a permissions or script issue.
+
+**`npm run dev:api` exits immediately**
+
+Check `backend/.env` and run `npm run db:migrate` first - the database file
+is created by the migration, not by the server.
 
 ## Resetting
 

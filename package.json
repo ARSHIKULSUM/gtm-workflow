@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "description": "OpenGTM - AI-powered GTM intelligence & outbound automation system",
+  "engines": {
+    "node": ">=22"
+  },
   "workspaces": [
     "backend",
     "frontend"
