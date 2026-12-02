@@ -12,6 +12,10 @@ const PAGES = [
   { path: '/jobs', name: 'jobs' },
   { path: '/settings', name: 'settings' },
   { path: '/export', name: 'export' },
+  // Part 2
+  { path: '/products', name: 'products' },
+  { path: '/research', name: 'research' },
+  { path: '/outreach', name: 'outreach' },
 ];
 
 async function main() {
@@ -53,6 +57,19 @@ async function main() {
     await page.waitForTimeout(1500);
     await page.screenshot({ path: OUT + '/contact-detail.png', fullPage: true });
     console.log('/contacts/:id     -> captured');
+  }
+
+  // Part 2 detail page: the research report of the first contact in the list.
+  await page.goto(BASE + '/research', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('h1', { timeout: 20000 }).catch(() => undefined);
+  await page.waitForTimeout(1500);
+  const researchHref = await page.locator('a[href^="/research/"]').first().getAttribute('href').catch(() => null);
+  if (researchHref) {
+    await page.goto(BASE + researchHref, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Research report' }).waitFor({ timeout: 30000 }).catch(() => undefined);
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: OUT + '/research-detail.png', fullPage: true });
+    console.log('/research/:contactId -> captured (' + researchHref + ')');
   }
 
   console.log('console errors:', errors.length);

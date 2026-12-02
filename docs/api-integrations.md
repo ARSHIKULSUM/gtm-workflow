@@ -240,11 +240,11 @@ A company main line is never presented as a person's direct number, and no numbe
 |---|---|---|
 | GET/POST | `/api/products` | list and create product profiles |
 | GET/PATCH/DELETE | `/api/products/:id` | read, update, delete a product profile |
-| GET | `/api/research/overview` | research and outreach dashboard metrics |
+| GET | `/api/research/overview` | research and outreach dashboard metrics, the leads awaiting research and the recently researched leads |
 | GET | `/api/research/:contactId` | report, sources and signals for one contact |
 | POST | `/api/research/:contactId/run` | run research for one qualified contact |
 | POST | `/api/research/run` | run research for several qualified contacts |
-| GET | `/api/signals` | list buying signals with filters (type, company, contact, status) |
+| GET | `/api/signals` | list buying signals with filters (type, company, contact, status); superseded signals are not listed |
 | PATCH | `/api/signals/:id` | acknowledge, dismiss or edit a signal |
 | GET | `/api/outreach/overview` | draft counts by status and the quality summary |
 | GET | `/api/outreach` | list drafts with filters (status, contact, needs review) |

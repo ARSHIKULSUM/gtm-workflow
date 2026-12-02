@@ -20,7 +20,12 @@ import { toSearchCriteria } from '../modules/icp/icp.service.js';
 import { createProduct, deleteProduct, getProduct, listProducts, updateProduct, type ProductInput } from '../modules/product/product.service.js';
 import { listSignalsForContact, latestReportForContact, listSourcesForReport, researchContact } from '../modules/research/agent.js';
 import { researchProviderStatus } from '../integrations/research/index.js';
-import { contactsAwaitingResearch, outreachOverview, researchOverview } from '../modules/dashboard/part2.js';
+import {
+  contactsAwaitingResearch,
+  outreachOverview,
+  recentlyResearchedContacts,
+  researchOverview,
+} from '../modules/dashboard/part2.js';
 import { approveDraft, exportApprovedDrafts, getDraft, listDrafts, rejectDraft, updateDraft } from '../modules/outreach/approvals.js';
 import { generateDraft } from '../modules/outreach/generator.js';
 
@@ -200,15 +205,25 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   // ----------------------------------------------------------- Companies
   app.get('/api/companies', async (request) => {
     const query = request.query as Record<string, string>;
-    const rows = db
+    // A qualification score exists per contact and per ICP, so the scores are
+    // read separately and the best one is attached. Joining them would repeat
+    // a company once for every contact it has.
+    const currentScores = db
+      .select()
+      .from(schema.qualificationScores)
+      .where(eq(schema.qualificationScores.isCurrent, true))
+      .all();
+    const bestByCompany = new Map<string, (typeof currentScores)[number]>();
+    for (const score of currentScores) {
+      if (!score.companyId) continue;
+      const existing = bestByCompany.get(score.companyId);
+      if (!existing || score.score > existing.score) bestByCompany.set(score.companyId, score);
+    }
+    let companies = db
       .select()
       .from(schema.companies)
-      .leftJoin(
-        schema.qualificationScores,
-        and(eq(schema.qualificationScores.companyId, schema.companies.id), eq(schema.qualificationScores.isCurrent, true)),
-      )
-      .all();
-    let companies = rows.map((row) => ({ ...row.companies, qualification: row.qualification_scores ?? null }));
+      .all()
+      .map((company) => ({ ...company, qualification: bestByCompany.get(company.id) ?? null }));
     if (query.country) {
       companies = companies.filter((c) => (c.country || '').toLowerCase().includes(query.country!.toLowerCase()));
     }
@@ -279,22 +294,37 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   // ------------------------------------------------------------ Contacts
   app.get('/api/contacts', async (request) => {
     const query = request.query as Record<string, string>;
+    // A qualification score exists per contact and per ICP, so the scores are
+    // read separately and the best one is attached. Joining them would repeat
+    // a contact once for every ICP it was scored against.
+    const currentScores = db
+      .select()
+      .from(schema.qualificationScores)
+      .where(eq(schema.qualificationScores.isCurrent, true))
+      .all();
+    const scoresByContact = new Map<string, typeof currentScores>();
+    for (const score of currentScores) {
+      if (!score.contactId) continue;
+      const list = scoresByContact.get(score.contactId) ?? [];
+      list.push(score);
+      scoresByContact.set(score.contactId, list);
+    }
     const rows = db
       .select()
       .from(schema.contacts)
       .leftJoin(schema.companies, eq(schema.contacts.companyId, schema.companies.id))
-      .leftJoin(
-        schema.qualificationScores,
-        and(eq(schema.qualificationScores.contactId, schema.contacts.id), eq(schema.qualificationScores.isCurrent, true)),
-      )
       .all();
-    let contacts = rows.map((row) => ({
-      ...row.contacts,
-      companyName: row.companies?.name ?? null,
-      companyDomain: row.companies?.domain ?? null,
-      qualification: row.qualification_scores ?? null,
-      suppressed: isSuppressed(row.contacts.email),
-    }));
+    let contacts = rows.map((row) => {
+      const scores = (scoresByContact.get(row.contacts.id) ?? []).slice().sort((a, b) => b.score - a.score);
+      return {
+        ...row.contacts,
+        companyName: row.companies?.name ?? null,
+        companyDomain: row.companies?.domain ?? null,
+        qualification: scores[0] ?? null,
+        qualificationScores: scores,
+        suppressed: isSuppressed(row.contacts.email),
+      };
+    });
     if (query.jobTitle) {
       contacts = contacts.filter((c) => (c.jobTitle || '').toLowerCase().includes(query.jobTitle!.toLowerCase()));
     }
@@ -302,10 +332,10 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       contacts = contacts.filter((c) => (c.emailVerificationStatus || '') === query.emailStatus);
     }
     if (query.category) {
-      contacts = contacts.filter((c) => c.qualification?.category === query.category);
+      contacts = contacts.filter((c) => c.qualificationScores.some((score) => score.category === query.category));
     }
     if (query.icpId) {
-      contacts = contacts.filter((c) => c.qualification?.icpProfileId === query.icpId);
+      contacts = contacts.filter((c) => c.qualificationScores.some((score) => score.icpProfileId === query.icpId));
     }
     if (query.minScore) {
       const min = Number(query.minScore);
@@ -464,6 +494,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/research/overview', async () => ({
     overview: researchOverview(),
     awaiting: contactsAwaitingResearch(),
+    recent: recentlyResearchedContacts(),
     providers: researchProviderStatus(),
   }));
 

@@ -102,6 +102,58 @@ export function outreachOverview(): {
 }
 
 /** Qualified leads that still need a research run. */
+/** A lead that already has a research report, so its detail page can be opened. */
+export interface ResearchedContact {
+  contactId: string;
+  name: string;
+  jobTitle: string | null;
+  companyName: string | null;
+  reportId: string;
+  createdAt: string;
+  sources: number;
+  signals: number;
+  aiStatus: string | null;
+}
+
+/**
+ * Recently researched leads.
+ *
+ * A lead that has been researched drops out of the awaiting list, so it needs
+ * its own list, otherwise its report can only be reached by guessing the URL.
+ */
+export function recentlyResearchedContacts(limit = 50): ResearchedContact[] {
+  const reports = db
+    .select()
+    .from(schema.researchReports)
+    .where(eq(schema.researchReports.status, 'completed'))
+    .orderBy(desc(schema.researchReports.createdAt))
+    .all();
+  const rows: ResearchedContact[] = [];
+  const seen = new Set<string>();
+  for (const report of reports) {
+    if (!report.contactId || seen.has(report.contactId)) continue;
+    const contact = db.select().from(schema.contacts).where(eq(schema.contacts.id, report.contactId)).get();
+    if (!contact) continue;
+    seen.add(contact.id);
+    const company = contact.companyId
+      ? db.select().from(schema.companies).where(eq(schema.companies.id, contact.companyId)).get()
+      : undefined;
+    rows.push({
+      contactId: contact.id,
+      name: contact.fullName,
+      jobTitle: contact.jobTitle,
+      companyName: company?.name ?? null,
+      reportId: report.id,
+      createdAt: report.createdAt,
+      sources: report.sourcesCount,
+      signals: report.signalsCount,
+      aiStatus: report.aiStatus,
+    });
+    if (rows.length >= limit) break;
+  }
+  return rows;
+}
+
 export function contactsAwaitingResearch(): {
   contactId: string;
   name: string;

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { apiGet, apiSend } from '../../lib/api';
-import type { ResearchOverview } from '../../lib/types';
+import type { ResearchOverview, ResearchedContact } from '../../lib/types';
 
 interface AwaitingContact {
   contactId: string;
@@ -23,6 +23,7 @@ interface ProviderStatus {
 
 export default function ResearchPage() {
   const [overview, setOverview] = useState<ResearchOverview | null>(null);
+  const [recent, setRecent] = useState<ResearchedContact[]>([]);
   const [awaiting, setAwaiting] = useState<AwaitingContact[]>([]);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -34,10 +35,12 @@ export default function ResearchPage() {
       const data = await apiGet<{
         overview: ResearchOverview;
         awaiting: AwaitingContact[];
+        recent: ResearchedContact[];
         providers: ProviderStatus[];
       }>('/api/research/overview');
       setOverview(data.overview);
       setAwaiting(data.awaiting);
+      setRecent(data.recent ?? []);
       setProviders(data.providers);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -131,6 +134,46 @@ export default function ResearchPage() {
                             {busy === row.contactId ? 'Researching...' : 'Run research'}
                           </button>
                           <Link className="btn-secondary" href={'/research/' + row.contactId}>Open</Link>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className="card lg:col-span-3">
+          <div className="card-header">
+            <h2 className="card-title">Recently researched leads</h2>
+            <span className="text-xs tabular-nums text-ink-500">{recent.length}</span>
+          </div>
+          {recent.length === 0 ? (
+            <p className="px-5 py-6 text-sm text-ink-400">
+              No lead has been researched yet. Research a qualified lead to see its sources and signals here.
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr><th>Contact</th><th>Role</th><th>Company</th><th>Sources</th><th>Signals</th><th>Analysis</th><th>Actions</th></tr>
+                </thead>
+                <tbody>
+                  {recent.map((row) => (
+                    <tr key={row.contactId}>
+                      <td className="text-xs font-medium text-ink-900">{row.name}</td>
+                      <td className="text-xs text-ink-600">{row.jobTitle ?? '-'}</td>
+                      <td className="text-xs text-ink-600">{row.companyName ?? '-'}</td>
+                      <td className="text-xs tabular-nums text-ink-700">{row.sources}</td>
+                      <td className="text-xs tabular-nums text-ink-700">{row.signals}</td>
+                      <td className="text-xs text-ink-600">{row.aiStatus ?? '-'}</td>
+                      <td>
+                        <div className="flex gap-2">
+                          <Link className="btn-secondary" href={'/research/' + row.contactId}>Open report</Link>
+                          <button className="btn-secondary" onClick={() => runResearch(row.contactId)} disabled={busy === row.contactId}>
+                            {busy === row.contactId ? 'Researching...' : 'Re-run'}
+                          </button>
                         </div>
                       </td>
                     </tr>

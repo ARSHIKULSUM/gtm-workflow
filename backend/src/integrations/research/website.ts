@@ -73,7 +73,8 @@ export function extractJobPostings(html: string, pageUrl: string): JobPosting[] 
   const jobs: JobPosting[] = [];
 
   $('a[href]').each((_, el) => {
-    const href = $(el).attr('href');
+    const anchor = $(el);
+    const href = anchor.attr('href');
     if (!href) return;
     let absolute: string;
     try {
@@ -86,7 +87,6 @@ export function extractJobPostings(html: string, pageUrl: string): JobPosting[] 
     // A job link usually holds the title, the location badges and an apply
     // label. The title is the heading inside the link, everything after it is
     // page furniture, so the heading is preferred over the whole link text.
-    const anchor = $(el);
     const heading = clean(anchor.find('h1, h2, h3, h4, h5, h6').first().text());
     const anchorText = clean(anchor.text());
     const rawTitle = heading.length >= 3 && heading.length <= 120 ? heading : anchorText;
@@ -95,8 +95,6 @@ export function extractJobPostings(html: string, pageUrl: string): JobPosting[] 
     if (seen.has(absolute)) return;
     seen.add(absolute);
 
-    const container = $(el).closest('li, article, div, tr');
-    const context = clean(container.text()).slice(0, 400);
     // The badges next to the title are the location as the employer states it.
     const badges: string[] = [];
     anchor.find('span').each((__, span) => {
@@ -107,16 +105,28 @@ export function extractJobPostings(html: string, pageUrl: string): JobPosting[] 
       badges.push(text);
     });
     const location = badges.length ? badges.slice(0, 2).join(', ') : null;
+
     const department =
       /(sales|marketing|revenue|customer success|engineering|product|operations|finance|people|partnerships?|support)/i.exec(
         title + ' ' + badges.join(' '),
       )?.[1] ?? null;
 
+    const container = anchor.closest('li, article, div, tr');
+    const context = clean(container.text()).slice(0, 400);
+
+    // The card text repeats the title and the badges, which have their own
+    // columns, so they are removed from the description.
+    let description = context;
+    for (const part of [title, ...badges]) {
+      if (!part) continue;
+      description = description.split(part).join(' ').replace(/\s+/g, ' ').trim();
+    }
+
     jobs.push({
       title,
       location: location ? clean(location) : null,
       department: department ? department.toLowerCase() : null,
-      description: context.length > 40 ? context.slice(0, 300) : null,
+      description: description.length > 40 ? description.slice(0, 300) : null,
       postedAt: extractPublishedDate(context),
       url: absolute,
     });

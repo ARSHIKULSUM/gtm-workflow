@@ -325,6 +325,18 @@ export interface EmailDraft {
   updatedAt: string;
 }
 
+export interface ResearchedContact {
+  contactId: string;
+  name: string;
+  jobTitle: string | null;
+  companyName: string | null;
+  reportId: string;
+  createdAt: string;
+  sources: number;
+  signals: number;
+  aiStatus: string | null;
+}
+
 export interface ResearchOverview {
   qualifiedAwaitingResearch: number;
   leadsResearched: number;
