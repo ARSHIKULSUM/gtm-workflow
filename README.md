@@ -58,11 +58,24 @@ cp backend/.env.example backend/.env   # optional - every key is optional
 npm run db:migrate          # creates backend/data/opengtm.db
 npm run seed                # optional: example ICP profile
 
+npm run dev                 # both: API on http://localhost:4000 and dashboard on http://localhost:3000
+# or, in two terminals:
 npm run dev:api             # API on http://localhost:4000
 npm run dev:web             # dashboard on http://localhost:3000
 ```
 
 Then open <http://localhost:3000>, create an ICP profile and press **Discover**.
+
+The dashboard on port 3000 is only the user interface: every number on the screen comes from the API
+on port 4000, which the frontend reaches through a proxy. Start both. If the page shows a red
+"Could not reach the OpenGTM API" banner, the backend is not running.
+
+A fresh clone has an empty database on purpose: `backend/data/opengtm.db` is not part of the
+repository, so the dashboard starts with zeros and says so. Fill it with real data in one command:
+
+```bash
+npm run demo:loom -w backend     # about four minutes: it crawls public pages
+```
 
 Run the whole Part 1 pipeline once with real public data:
 
