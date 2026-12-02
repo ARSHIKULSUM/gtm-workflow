@@ -1,0 +1,171 @@
+{
+  "name": "Workflow B - Enrichment",
+  "nodes": [
+    {
+      "id": "trigger",
+      "name": "New company or contact record",
+      "type": "opengtmTrigger",
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "event": "entity.saved"
+      }
+    },
+    {
+      "id": "inspect",
+      "name": "Inspect missing fields",
+      "type": "opengtmOperation",
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "enrichment.missingFields"
+      }
+    },
+    {
+      "id": "providers",
+      "name": "Query enrichment providers",
+      "type": "opengtmOperation",
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "enrichment.providers",
+        "order": "configurable"
+      }
+    },
+    {
+      "id": "website",
+      "name": "Extract official website information",
+      "type": "opengtmOperation",
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "website.crawl",
+        "respectRobots": true
+      }
+    },
+    {
+      "id": "tech",
+      "name": "Detect technologies",
+      "type": "opengtmOperation",
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "operation": "tech.detect",
+        "engine": "wappalyzer"
+      }
+    },
+    {
+      "id": "contact-info",
+      "name": "Discover published contact information",
+      "type": "opengtmOperation",
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "operation": "contact.discover"
+      }
+    },
+    {
+      "id": "validate",
+      "name": "Validate emails and domains",
+      "type": "opengtmOperation",
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "email.verify"
+      }
+    },
+    {
+      "id": "compare",
+      "name": "Compare sources and detect conflicts",
+      "type": "opengtmOperation",
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "operation": "evidence.compare"
+      }
+    },
+    {
+      "id": "save",
+      "name": "Save enrichment records",
+      "type": "opengtmOperation",
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "operation": "evidence.save"
+      }
+    },
+    {
+      "id": "trigger-qual",
+      "name": "Trigger qualification",
+      "type": "opengtmOperation",
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "operation": "enqueue",
+        "jobType": "QUALIFY_CONTACT"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "trigger",
+      "to": "inspect"
+    },
+    {
+      "from": "inspect",
+      "to": "providers"
+    },
+    {
+      "from": "providers",
+      "to": "website"
+    },
+    {
+      "from": "website",
+      "to": "tech"
+    },
+    {
+      "from": "tech",
+      "to": "contact-info"
+    },
+    {
+      "from": "contact-info",
+      "to": "validate"
+    },
+    {
+      "from": "validate",
+      "to": "compare"
+    },
+    {
+      "from": "compare",
+      "to": "save"
+    },
+    {
+      "from": "save",
+      "to": "trigger-qual"
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "notes": "Implemented natively by backend/src/workers/workflows.ts (workflowEnrichCompany / workflowEnrichContact)."
+}

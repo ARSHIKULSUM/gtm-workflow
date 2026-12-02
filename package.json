@@ -1,0 +1,23 @@
+{
+  "name": "opengtm",
+  "private": true,
+  "version": "0.1.0",
+  "description": "OpenGTM - AI-powered GTM intelligence & outbound automation system",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "setup": "npm install && npm run db:migrate",
+    "db:migrate": "npm run db:migrate -w backend",
+    "db:reset": "npm run db:reset -w backend",
+    "dev:api": "npm run dev -w backend",
+    "dev:web": "npm run dev -w frontend",
+    "build": "npm run build -w backend && npm run build -w frontend",
+    "test": "npm run test -w backend",
+    "demo": "npm run demo -w backend",
+    "smoke": "npm run smoke -w backend",
+    "screenshots": "node scripts/ui-screenshots.js",
+    "typecheck": "npm run typecheck -w backend && npm run typecheck -w frontend"
+  }
+}

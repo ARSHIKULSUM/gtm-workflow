@@ -1,0 +1,138 @@
+{
+  "name": "Workflow A - Lead discovery",
+  "nodes": [
+    {
+      "id": "trigger",
+      "name": "ICP submitted",
+      "type": "opengtmTrigger",
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "event": "icp.submitted"
+      }
+    },
+    {
+      "id": "read-icp",
+      "name": "Read ICP configuration",
+      "type": "opengtmOperation",
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "icp.read",
+        "icpId": "={{ $json.icpId }}"
+      }
+    },
+    {
+      "id": "discover",
+      "name": "Discover companies",
+      "type": "opengtmOperation",
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "discovery.companies",
+        "count": "={{ $json.count || 20 }}"
+      }
+    },
+    {
+      "id": "normalize",
+      "name": "Normalize and deduplicate",
+      "type": "opengtmOperation",
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "dedupe.companies"
+      }
+    },
+    {
+      "id": "save",
+      "name": "Save companies",
+      "type": "opengtmOperation",
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "operation": "companies.save"
+      }
+    },
+    {
+      "id": "people",
+      "name": "Discover decision-makers",
+      "type": "opengtmOperation",
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "operation": "discovery.people"
+      }
+    },
+    {
+      "id": "save-people",
+      "name": "Save contacts",
+      "type": "opengtmOperation",
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "contacts.save"
+      }
+    },
+    {
+      "id": "trigger-enrichment",
+      "name": "Trigger enrichment",
+      "type": "opengtmOperation",
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "operation": "enqueue",
+        "jobType": "ENRICH_COMPANY"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "trigger",
+      "to": "read-icp"
+    },
+    {
+      "from": "read-icp",
+      "to": "discover"
+    },
+    {
+      "from": "discover",
+      "to": "normalize"
+    },
+    {
+      "from": "normalize",
+      "to": "save"
+    },
+    {
+      "from": "save",
+      "to": "people"
+    },
+    {
+      "from": "people",
+      "to": "save-people"
+    },
+    {
+      "from": "save-people",
+      "to": "trigger-enrichment"
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "notes": "Implemented natively by backend/src/workers/workflows.ts (workflowDiscovery)."
+}

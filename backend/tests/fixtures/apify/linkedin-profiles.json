@@ -1,0 +1,49 @@
+[
+  {
+    "input": "Founder",
+    "status": "FOUND",
+    "reason": null,
+    "vanityName": "janedoe",
+    "linkedinUrl": "https://www.linkedin.com/in/janedoe",
+    "profileId": "ACoAAABEXAMPLE1234",
+    "firstName": "Jane",
+    "lastName": "Doe",
+    "headline": "Data & Cloud Architect",
+    "location": "Greater Toulouse Metropolitan Area",
+    "industry": "IT Services and IT Consulting",
+    "urn": "urn:li:member:123456789",
+    "summary": "Passionate about turning data into business value.",
+    "currentTitle": "Founder & CEO",
+    "currentCompany": "Example Software Inc.",
+    "experience": [
+      {
+        "title": "Founder & CEO",
+        "companyName": "Example Software Inc.",
+        "companyId": "12345678",
+        "companyUrl": "https://www.linkedin.com/company/examplesoftware/",
+        "employmentType": "Full-time",
+        "startDate": "Jan 2021",
+        "endDate": "Present",
+        "startDateISO": "2021-01",
+        "endDateISO": null,
+        "duration": "5 yrs 6 mos",
+        "location": "Toulouse, France"
+      }
+    ],
+    "skills": ["AWS", "SQL"],
+    "contactInfo": {
+      "profileUrl": "https://www.linkedin.com/in/janedoe",
+      "email": "jane.doe@example.com",
+      "websites": [{ "url": "https://example.com", "label": "example.com", "type": "Company" }]
+    }
+  },
+  {
+    "input": "Founder",
+    "status": "NOT_FOUND",
+    "reason": "No matching profile",
+    "vanityName": null,
+    "linkedinUrl": null,
+    "firstName": null,
+    "lastName": null
+  }
+]

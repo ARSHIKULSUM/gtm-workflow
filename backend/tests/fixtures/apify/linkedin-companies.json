@@ -1,0 +1,32 @@
+[
+  {
+    "input": "software development",
+    "status": "FOUND",
+    "reason": null,
+    "vanityName": "examplesoftware",
+    "linkedinUrl": "https://www.linkedin.com/company/examplesoftware/",
+    "companyId": "12345678",
+    "name": "Example Software Inc.",
+    "tagline": "Turning ideas into tailored software.",
+    "description": "Example Software builds custom web, mobile and Web3 solutions for ambitious companies.",
+    "websiteUrl": "https://example.com",
+    "phone": { "number": "0600000000" },
+    "industry": "Software Development",
+    "industryId": "4",
+    "employeeCountRange": { "start": 2, "end": 10 },
+    "foundedYear": 2020,
+    "specialities": ["software", "web", "mobile"],
+    "headquarter": { "city": "Paris", "geographicArea": "France", "postalCode": "92060", "country": "FR" },
+    "locations": [{ "localizedName": "Paris", "city": "Paris", "country": "FR", "headquarter": true }],
+    "followersCount": 333,
+    "pageType": "COMPANY"
+  },
+  {
+    "input": "software development",
+    "status": "NOT_FOUND",
+    "reason": "No matching company",
+    "vanityName": null,
+    "linkedinUrl": null,
+    "name": null
+  }
+]

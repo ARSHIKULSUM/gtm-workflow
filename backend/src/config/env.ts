@@ -1,0 +1,141 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { config as loadDotenv } from 'dotenv';
+import { z } from 'zod';
+
+/** Locate a .env file in cwd or a parent directory (supports running from repo root). */
+function findEnvFile(): string | undefined {
+  let dir = process.cwd();
+  for (let i = 0; i < 4; i += 1) {
+    const candidates = [path.join(dir, '.env'), path.join(dir, 'backend', '.env')];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return undefined;
+}
+
+const envFile = findEnvFile();
+if (envFile) loadDotenv({ path: envFile });
+
+/** Empty strings are treated as "not configured". */
+const optionalString = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.string().optional(),
+);
+
+const boolFlag = (fallback: boolean) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' ? ['1', 'true', 'yes', 'on'].includes(v.toLowerCase()) : v),
+    z.boolean().default(fallback),
+  );
+
+const schema = z.object({
+  PORT: z.coerce.number().int().positive().default(4000),
+  HOST: z.string().default('0.0.0.0'),
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
+  DATABASE_URL: z.string().default('./data/opengtm.db'),
+
+  MINIMAX_API_KEY: optionalString,
+  MINIMAX_API_BASE_URL: z.string().default('https://api.minimax.io/v1'),
+  MINIMAX_MODEL: z.string().default('MiniMax-M2'),
+  MINIMAX_TIMEOUT_MS: z.coerce.number().default(60_000),
+  MINIMAX_MAX_RETRIES: z.coerce.number().int().default(2),
+
+  APOLLO_API_KEY: optionalString,
+  APOLLO_API_BASE_URL: z.string().default('https://api.apollo.io/api/v1'),
+
+  HUNTER_API_KEY: optionalString,
+  HUNTER_API_BASE_URL: z.string().default('https://api.hunter.io/v2'),
+
+  TAVILY_API_KEY: optionalString,
+  TAVILY_API_BASE_URL: z.string().default('https://api.tavily.com'),
+  EXA_API_KEY: optionalString,
+  EXA_API_BASE_URL: z.string().default('https://api.exa.ai'),
+  FIRECRAWL_API_KEY: optionalString,
+  FIRECRAWL_API_BASE_URL: z.string().default('https://api.firecrawl.dev/v1'),
+
+  OPENCORPORATES_API_KEY: optionalString,
+
+  // --- Apify (OPTIONAL, pay-per-event Actors) ---------------------------------
+  APIFY_TOKEN: optionalString,
+  APIFY_API_BASE_URL: z.string().default('https://api.apify.com/v2'),
+  APIFY_MAPS_ACTOR: z.string().default('vortex_data/google-maps'),
+  APIFY_LINKEDIN_ACTOR: z.string().default('bebity/linkedin-premium-actor'),
+  /** LinkedIn scraping is opt-in and stays off until an operator enables it. */
+  APIFY_LINKEDIN_ENABLED: boolFlag(false),
+  /** Hard ceiling for everything this deployment spends on Apify. */
+  APIFY_BUDGET_USD: z.coerce.number().min(0).default(5),
+  /** Per-run ceiling handed to Apify as maxTotalChargeUsd. */
+  APIFY_MAX_RUN_CHARGE_USD: z.coerce.number().min(0).default(0.1),
+  /** Hard unit caps per run, independent of the budget. */
+  APIFY_MAX_PLACES_PER_RUN: z.coerce.number().int().positive().default(50),
+  APIFY_MAX_PROFILES_PER_RUN: z.coerce.number().int().positive().default(20),
+  /** Published pay-per-event prices, used for the pre-run cost estimate. */
+  APIFY_MAPS_PRICE_PER_1000_PLACES: z.coerce.number().min(0).default(0.7),
+  APIFY_LINKEDIN_PRICE_PER_1000_PROFILES: z.coerce.number().min(0).default(2.8),
+  /**
+   * Contact extraction and place details are billed as separate events by the
+   * Maps Actor, so they are priced with a conservative multiplier.
+   */
+  APIFY_MAPS_CONTACT_MULTIPLIER: z.coerce.number().min(1).default(12),
+  APIFY_MAPS_DETAILS_MULTIPLIER: z.coerce.number().min(1).default(2),
+  /** Extra LinkedIn profile sections are one extra request each. */
+  APIFY_LINKEDIN_SECTION_MULTIPLIER: z.coerce.number().min(0).default(1),
+  APIFY_MAPS_EXTRACT_CONTACTS: boolFlag(false),
+  APIFY_MAPS_EXTRACT_DETAILS: boolFlag(false),
+  APIFY_MAPS_LANGUAGES: z.string().default('en'),
+  APIFY_LINKEDIN_PROFILE_FIELDS: z.string().default('about,experience,contact'),
+  APIFY_RUN_TIMEOUT_MS: z.coerce.number().int().positive().default(300_000),
+  APIFY_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(5_000),
+
+  GOOGLE_SHEETS_CLIENT_EMAIL: optionalString,
+  GOOGLE_SHEETS_PRIVATE_KEY: optionalString,
+
+  ENRICHMENT_MAX_PAGES: z.coerce.number().int().positive().default(12),
+  CRAWL_DELAY_MS: z.coerce.number().int().min(0).default(1200),
+  HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
+  RESPECT_ROBOTS_TXT: boolFlag(true),
+  HTTP_USER_AGENT: z.string().default('OpenGTM/0.1 (+https://github.com/opengtm)'),
+
+  WORKER_ENABLED: boolFlag(true),
+  WORKER_POLL_MS: z.coerce.number().int().positive().default(3000),
+  WORKER_CONCURRENCY: z.coerce.number().int().positive().default(2),
+
+  QUAL_WEIGHT_INDUSTRY: z.coerce.number().default(20),
+  QUAL_WEIGHT_SIZE: z.coerce.number().default(20),
+  QUAL_WEIGHT_GEOGRAPHY: z.coerce.number().default(10),
+  QUAL_WEIGHT_REVENUE: z.coerce.number().default(10),
+  QUAL_WEIGHT_TECHNOLOGY: z.coerce.number().default(15),
+  QUAL_WEIGHT_ROLE: z.coerce.number().default(15),
+  QUAL_WEIGHT_BUYING_SIGNAL: z.coerce.number().default(10),
+  QUAL_QUALIFIED_THRESHOLD: z.coerce.number().default(80),
+  QUAL_REVIEW_THRESHOLD: z.coerce.number().default(60),
+});
+
+export const env = schema.parse(process.env);
+
+/** Which optional integrations have credentials configured. */
+export const providerStatus = {
+  minimax: Boolean(env.MINIMAX_API_KEY),
+  apollo: Boolean(env.APOLLO_API_KEY),
+  hunter: Boolean(env.HUNTER_API_KEY),
+  tavily: Boolean(env.TAVILY_API_KEY),
+  exa: Boolean(env.EXA_API_KEY),
+  firecrawl: Boolean(env.FIRECRAWL_API_KEY),
+  opencorporates: Boolean(env.OPENCORPORATES_API_KEY),
+  apify: Boolean(env.APIFY_TOKEN),
+  google_maps_apify: Boolean(env.APIFY_TOKEN),
+  linkedin_apify: Boolean(env.APIFY_TOKEN) && env.APIFY_LINKEDIN_ENABLED,
+  googleSheets: Boolean(env.GOOGLE_SHEETS_CLIENT_EMAIL && env.GOOGLE_SHEETS_PRIVATE_KEY),
+  wikidata: true,
+  wikipedia: true,
+  wappalyzer: true,
+  dns: true,
+};
+
+export type ProviderStatus = typeof providerStatus;

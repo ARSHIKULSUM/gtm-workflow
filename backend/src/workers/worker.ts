@@ -1,0 +1,104 @@
+import { env } from '../config/env.js';
+import { logger } from '../utils/logger.js';
+import { claimNextJob, completeJob, enqueueJob, failJob, type JobPayload, type JobType } from './queue.js';
+import { findStaleEntities } from '../modules/verification/staleness.js';
+import {
+  workflowDiscovery,
+  workflowEnrichCompany,
+  workflowEnrichContact,
+  workflowPeopleDiscovery,
+  workflowPipeline,
+  workflowQualify,
+} from './workflows.js';
+
+const log = logger.child('worker');
+
+export async function runJob(type: JobType, payload: JobPayload): Promise<{
+  summary: string;
+  details: Record<string, unknown>;
+  followUps: { type: JobType; payload: JobPayload; count: number }[];
+  status: 'completed' | 'partially_completed' | 'requires_review';
+}> {
+  switch (type) {
+    case 'DISCOVER_COMPANIES':
+      return workflowDiscovery(payload);
+    case 'DISCOVER_PEOPLE':
+      return workflowPeopleDiscovery(payload);
+    case 'ENRICH_COMPANY':
+      return workflowEnrichCompany(payload);
+    case 'ENRICH_CONTACT':
+      return workflowEnrichContact(payload);
+    case 'QUALIFY_CONTACT':
+      return workflowQualify(payload);
+    case 'PIPELINE_COMPANY':
+      return workflowPipeline(payload);
+    default:
+      throw new Error('Unknown job type: ' + type);
+  }
+}
+
+let running = false;
+let timer: NodeJS.Timeout | null = null;
+let pollCount = 0;
+
+/**
+ * Periodically schedule a re-check for records whose evidence is no longer fresh,
+ * so old data is refreshed instead of being trusted forever.
+ */
+export function scheduleStaleRecheck(): number {
+  const stale = findStaleEntities();
+  for (const item of stale) {
+    if (item.entityType === 'company') {
+      enqueueJob('ENRICH_COMPANY', { companyId: item.entityId }, { priority: 7, entityType: 'company', entityId: item.entityId });
+    } else {
+      enqueueJob('ENRICH_CONTACT', { contactId: item.entityId }, { priority: 7, entityType: 'contact', entityId: item.entityId });
+    }
+  }
+  return stale.length;
+}
+
+export async function tick(): Promise<void> {
+  if (running) return;
+  running = true;
+  pollCount += 1;
+  try {
+    // Every 100 polls (about five minutes at the default interval) stale records are queued for a re-check.
+    if (pollCount % 100 === 0) {
+      try {
+        const stale = scheduleStaleRecheck();
+        if (stale > 0) log.info('stale records queued for re-check', { stale });
+      } catch (err) {
+        log.warn('stale re-check failed', { err: String(err) });
+      }
+    }
+    for (let i = 0; i < env.WORKER_CONCURRENCY; i += 1) {
+      const job = claimNextJob();
+      if (!job) break;
+      try {
+        const result = await runJob(job.type as JobType, (job.payload ?? {}) as JobPayload);
+        completeJob(job.id, result as unknown as Record<string, unknown>, result.status);
+        log.info('job completed', { id: job.id, type: job.type, status: result.status });
+      } catch (err) {
+        failJob(job.id, err);
+      }
+    }
+  } finally {
+    running = false;
+  }
+}
+
+export function startWorker(): void {
+  if (timer) return;
+  timer = setInterval(() => {
+    void tick();
+  }, env.WORKER_POLL_MS);
+  timer.unref?.();
+  log.info('background worker started', { pollMs: env.WORKER_POLL_MS, concurrency: env.WORKER_CONCURRENCY });
+}
+
+export function stopWorker(): void {
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+}

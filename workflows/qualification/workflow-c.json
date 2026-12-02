@@ -1,0 +1,120 @@
+{
+  "name": "Workflow C - Qualification",
+  "nodes": [
+    {
+      "id": "trigger",
+      "name": "Enrichment completed",
+      "type": "opengtmTrigger",
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "event": "enrichment.completed"
+      }
+    },
+    {
+      "id": "load",
+      "name": "Load company, contact and ICP",
+      "type": "opengtmOperation",
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "qualification.load"
+      }
+    },
+    {
+      "id": "rules",
+      "name": "Calculate deterministic score",
+      "type": "opengtmOperation",
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "qualification.rules"
+      }
+    },
+    {
+      "id": "ai",
+      "name": "MiniMax qualitative analysis",
+      "type": "opengtmOperation",
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "qualification.minimax",
+        "optional": true
+      }
+    },
+    {
+      "id": "exclude",
+      "name": "Apply hard exclusions",
+      "type": "opengtmOperation",
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "operation": "qualification.exclusions"
+      }
+    },
+    {
+      "id": "save",
+      "name": "Save score and reasoning",
+      "type": "opengtmOperation",
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "operation": "qualification.save"
+      }
+    },
+    {
+      "id": "mark",
+      "name": "Mark qualified, rejected or pending",
+      "type": "opengtmOperation",
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "qualification.mark"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "trigger",
+      "to": "load"
+    },
+    {
+      "from": "load",
+      "to": "rules"
+    },
+    {
+      "from": "rules",
+      "to": "ai"
+    },
+    {
+      "from": "ai",
+      "to": "exclude"
+    },
+    {
+      "from": "exclude",
+      "to": "save"
+    },
+    {
+      "from": "save",
+      "to": "mark"
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "notes": "Implemented natively by backend/src/modules/qualification/qualification.ts and backend/src/workers/workflows.ts (workflowQualify)."
+}
