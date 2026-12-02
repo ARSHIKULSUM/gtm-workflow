@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { db, schema } from '../../database/client.js';
+import { extractEmployeeHint, extractPublishedAddress, inferIndustryFromSelfDescription } from './site-facts.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
 import { normalizeDomain } from '../../utils/domain.js';
@@ -141,22 +142,6 @@ export class ApolloProvider implements EnrichmentProvider {
 // ---------------------------------------------------------------------------
 // 3. Official company website
 // ---------------------------------------------------------------------------
-function extractEmployeeHint(text: string): number | null {
-  const patterns = [
-    /over\s+([\d,]+)\s+(?:full[- ]time\s+)?employees/i,
-    /([\d,]+)\+?\s+(?:team members|employees|staff)/i,
-    /team of\s+([\d,]+)/i,
-    /([\d,]+)\s+employees\s+(?:worldwide|across|in)/i,
-  ];
-  for (const pattern of patterns) {
-    const match = text.match(pattern);
-    if (match && match[1]) {
-      const value = Number(match[1].replace(/,/g, ''));
-      if (Number.isFinite(value) && value > 0 && value < 1_000_000) return value;
-    }
-  }
-  return null;
-}
 
 function extractTargetCustomers(text: string): string | null {
   const match = text.match(/(?:built for|designed for|trusted by|for)\s+((?:[A-Za-z0-9&.\- ]{3,40})(?:teams|companies|agencies|startups|marketers|sales teams|organizations))/i);
@@ -173,6 +158,9 @@ export interface DetectedTechnology {
   source: string;
   sourceUrl: string | null;
 }
+
+/** Pages that are allowed to publish the address of the company. */
+const ADDRESS_PAGE = /\/(about|company|contact|imprint|impressum|legal|terms|privacy|footer)[a-z-]*(?:\/|$|\?)/i;
 
 export class WebsiteProvider implements EnrichmentProvider {
   readonly name = 'company_website';
@@ -231,6 +219,36 @@ export class WebsiteProvider implements EnrichmentProvider {
       out.push({ field: 'employeeCount', value: employees, source: this.name, sourceUrl: home.url, method: 'inferred', notes: 'employee count stated on the company website' });
     }
 
+    // The company describes itself in its own words: "Copado is the #1 DevOps
+    // platform for Salesforce". That is evidence of the industry, and it comes
+    // with the page it was read from.
+    const selfDescription = [home.title, home.metaDescription].filter(Boolean).join(' ');
+    const industry = inferIndustryFromSelfDescription(selfDescription);
+    if (industry) {
+      out.push({
+        field: 'industry',
+        value: industry,
+        source: this.name,
+        sourceUrl: home.url,
+        method: 'inferred',
+        notes: 'inferred from the company self description on its own website',
+      });
+    }
+
+    // A postal address published on the company pages says where the company
+    // is based. Only the first address is used, so a customer city that is
+    // mentioned later on the page cannot become the headquarters.
+    for (const page of pages) {
+      if (!ADDRESS_PAGE.test(page.url)) continue;
+      const address = extractPublishedAddress(page.text);
+      if (!address) continue;
+      out.push({ field: 'country', value: address.country, source: this.name, sourceUrl: page.url, method: 'inferred', notes: 'country read from the address published on the company website' });
+      out.push({ field: 'city', value: address.city, source: this.name, sourceUrl: page.url, method: 'inferred', notes: 'city read from the address published on the company website' });
+      if (address.state) out.push({ field: 'state', value: address.state, source: this.name, sourceUrl: page.url, method: 'inferred', notes: 'state read from the address published on the company website' });
+      out.push({ field: 'headquarters', value: address.city + (address.state ? ', ' + address.state : ''), source: this.name, sourceUrl: page.url, method: 'inferred', notes: 'address published on the company website' });
+      break;
+    }
+
     const customers = extractTargetCustomers(allText);
     if (customers) out.push({ field: 'targetCustomers', value: customers, source: this.name, sourceUrl: home.url, method: 'inferred' });
 
@@ -278,7 +296,8 @@ export class WebsiteProvider implements EnrichmentProvider {
 
   getAvailableFields(entityType: 'company' | 'contact'): string[] {
     return entityType === 'company'
-      ? ['description', 'careersUrl', 'linkedinUrl', 'employeeCount', 'targetCustomers', 'technologies']
+      ? ['description', 'careersUrl', 'linkedinUrl', 'employeeCount', 'targetCustomers', 'technologies',
+        'industry', 'country', 'state', 'city', 'headquarters']
       : ['email'];
   }
 

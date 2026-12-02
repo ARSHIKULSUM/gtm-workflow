@@ -116,35 +116,52 @@ export async function discoverCompaniesOnWikidata(
       return [];
     }
 
-    const terms = [criteria.industry, criteria.subIndustry, ...(criteria.keywords ?? [])]
-      .filter((term): term is string => Boolean(term))
-      .map((term) => term.trim())
-      .filter(Boolean);
-
-    const search = ['haswbstatement:P31=Q4830453', 'haswbstatement:P17=' + countryQid]
-      .concat(terms.length ? terms : ['software'])
-      .join(' ');
-
-    const searchData = await apiGet({
-      action: 'query',
-      list: 'search',
-      srsearch: search,
-      srnamespace: '0',
-      srlimit: String(Math.min(limit * 4, 100)),
-    });
-    const ids: string[] = (searchData?.query?.search ?? []).map((hit: any) => hit.title);
+    // One search per term: the search engine ANDs the words it is given, so
+    // putting every keyword into a single query asks for a company that is
+    // described with all of them at once and returns nothing. The terms are
+    // searched separately and the results are merged.
+    const terms = Array.from(
+      new Set(
+        [criteria.industry, criteria.subIndustry]
+          .filter((term): term is string => Boolean(term))
+          .map((term) => term.trim())
+          .filter(Boolean),
+      ),
+    );
+    const searchTerms = terms.length ? terms : ['software'];
+    const ids: string[] = [];
+    for (const term of searchTerms) {
+      const search = ['haswbstatement:P31=Q4830453', 'haswbstatement:P17=' + countryQid, term].join(' ');
+      const searchData = await apiGet({
+        action: 'query',
+        list: 'search',
+        srsearch: search,
+        srnamespace: '0',
+        srlimit: String(Math.min(limit * 4, 100)),
+      });
+      for (const hit of (searchData?.query?.search ?? []) as any[]) {
+        if (hit?.title && !ids.includes(hit.title)) ids.push(hit.title);
+      }
+    }
     if (!ids.length) {
       log.info('wikidata discovery returned no entities');
       return [];
     }
 
-    const entityData = await apiGet({
-      action: 'wbgetentities',
-      ids: ids.slice(0, limit * 2).join('|'),
-      props: 'labels|claims',
-      languages: 'en',
-    });
-    const entities: Entity[] = Object.values(entityData?.entities ?? {}) as Entity[];
+    // The API accepts at most 50 ids per request and answers with an error
+    // object when more are sent, so the ids are requested in batches.
+    const entities: Entity[] = [];
+    const wanted = ids.slice(0, limit * 2);
+    for (let index = 0; index < wanted.length; index += 50) {
+      const batch = wanted.slice(index, index + 50);
+      const entityData = await apiGet({
+        action: 'wbgetentities',
+        ids: batch.join('|'),
+        props: 'labels|claims',
+        languages: 'en',
+      });
+      for (const entity of Object.values(entityData?.entities ?? {})) entities.push(entity as Entity);
+    }
 
     // Resolve referenced entities (industry, headquarters, country) to labels.
     const referenced = new Set<string>();
@@ -156,19 +173,23 @@ export async function discoverCompaniesOnWikidata(
     }
     const labelMap = new Map<string, string>();
     if (referenced.size) {
-      try {
-        const labelData = await apiGet({
-          action: 'wbgetentities',
-          ids: [...referenced].join('|'),
-          props: 'labels',
-          languages: 'en',
-        });
-        for (const [id, entity] of Object.entries(labelData?.entities ?? {})) {
-          const label = (entity as Entity).labels?.en?.value;
-          if (label) labelMap.set(id, label);
+      const referencedIds = [...referenced];
+      for (let index = 0; index < referencedIds.length; index += 50) {
+        const batch = referencedIds.slice(index, index + 50);
+        try {
+          const labelData = await apiGet({
+            action: 'wbgetentities',
+            ids: batch.join('|'),
+            props: 'labels',
+            languages: 'en',
+          });
+          for (const [id, entity] of Object.entries(labelData?.entities ?? {})) {
+            const label = (entity as Entity).labels?.en?.value;
+            if (label) labelMap.set(id, label);
+          }
+        } catch (err) {
+          log.debug('could not resolve wikidata reference labels', { err: String(err) });
         }
-      } catch (err) {
-        log.debug('could not resolve wikidata reference labels', { err: String(err) });
       }
     }
 

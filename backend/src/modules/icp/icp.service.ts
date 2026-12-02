@@ -31,6 +31,8 @@ export interface IcpInput {
   excludedJobTitles?: string[];
   buyingSignals?: string[];
   weights?: Record<string, number>;
+  /** Only one profile should be active at a time. */
+  isActive?: boolean;
 }
 
 export function defaultWeights(): Record<string, number> {

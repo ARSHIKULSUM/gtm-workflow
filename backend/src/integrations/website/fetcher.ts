@@ -22,7 +22,11 @@ export interface FetchedPage {
 
 const PATH_PRIORITY = [
   '/', '/about', '/about-us', '/company', '/company/about', '/team', '/about/team', '/leadership',
-  '/people', '/our-team', '/management', '/pricing', '/pricing-plans', '/plans', '/features',
+  '/people', '/our-team', '/management',
+  // The legal pages carry the address of the company, which is the only place
+  // many companies publish where they are based.
+  '/privacy', '/privacy-policy', '/legal', '/legal-notice', '/terms', '/imprint',
+  '/pricing', '/pricing-plans', '/plans', '/features',
   '/product', '/products', '/platform', '/solutions', '/services', '/contact', '/contact-us',
   '/careers', '/jobs', '/join-us', '/blog', '/news', '/press',
 ];

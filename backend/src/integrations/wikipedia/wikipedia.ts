@@ -63,19 +63,31 @@ export function parseEmployeeCount(raw: string | undefined): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+/** A key person entry that is a plain name and role pair. */
+const KEY_PEOPLE_TITLE = /^(?:co-?founder|founder|chief\s+[a-z]+\s+officer|ciso|ceo|cto|cfo|cmo|cro|coo|cpo|cio|svp|evp|vp|vice\s+president|president|head\s+of|director|managing\s+director|general\s+manager|partner|principal|owner|lead|manager)(?:\b|$)/i;
+
+function looksLikePersonName(value: string): boolean {
+  const parts = value.split(/\s+/).filter(Boolean);
+  if (parts.length < 2 || parts.length > 4) return false;
+  return parts.every((part) => /^[A-Z][a-zA-Z'-]*$/.test(part));
+}
+
 /** Parse a key_people infobox value into people with their roles. */
 export function parseKeyPeople(raw: string | undefined): DiscoveredPerson[] {
   if (!raw) return [];
   const people: DiscoveredPerson[] = [];
-  const re = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]\s*\(([^)]*)\)/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(raw)) !== null) {
-    const name = cleanWikiValue(match[2] || match[1] || '');
-    const title = cleanWikiValue(match[3] || '');
-    if (!name) continue;
+  const seen = new Set<string>();
+
+  const push = (fullName: string, jobTitle: string | null): void => {
+    const name = fullName.replace(/\s+/g, ' ').trim();
+    if (!name || !looksLikePersonName(name)) return;
+    const title = jobTitle ? jobTitle.replace(/\s+/g, ' ').trim() : null;
+    const key = name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
     people.push({
       fullName: name,
-      jobTitle: title || null,
+      jobTitle: title,
       department: null,
       seniority: null,
       email: null,
@@ -85,7 +97,59 @@ export function parseKeyPeople(raw: string | undefined): DiscoveredPerson[] {
       source: 'wikipedia',
       sourceUrl: 'https://en.wikipedia.org',
     });
+  };
+
+  // Form one: a linked entry with the role in brackets.
+  const linked = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]\s*\(([^)]*)\)/g;
+  let match: RegExpExecArray | null;
+  while ((match = linked.exec(raw)) !== null) {
+    const name = cleanWikiValue(match[2] || match[1] || '');
+    const title = cleanWikiValue(match[3] || '');
+    if (!name) continue;
+    push(name, title || null);
   }
+  if (people.length) return people;
+
+  // Form two: a plain list of names and roles, for example
+  // "Jeff Gallino, Founder and CEO, Jonathan Ranger, Chief Customer Officer".
+  const plain = raw
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\{\{\s*(?:plain\s*list|plainlist|ubl|unbulleted list|hlist|flatlist)\s*\|/gi, '')
+    .replace(/\}\}\s*$/g, '')
+    .replace(/<br\s*\/?>/gi, ', ')
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+    .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/'''/g, '')
+    .replace(/\{\{[^}]*\}\}/g, ' ')
+    // Template parameters such as class=nowrap are not part of the name.
+    .replace(/\b(?:class|style|id|lang)\s*=\s*[^\s|]*\|?/gi, ' ')
+    .replace(/^[#*\s]+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const segments = plain.split(',').map((segment) => segment.trim()).filter(Boolean);
+  let pending: string | null = null;
+  for (const segment of segments) {
+    // "Joe Payne (president & CEO)" keeps the role in brackets.
+    const bracketed = /^(.*?)\s*\(([^()]{2,40})\)\s*$/.exec(segment);
+    if (bracketed) {
+      if (pending) push(pending, null);
+      push(bracketed[1], bracketed[2]);
+      pending = null;
+      continue;
+    }
+    if (KEY_PEOPLE_TITLE.test(segment)) {
+      if (pending) {
+        push(pending, segment);
+        pending = null;
+      }
+      continue;
+    }
+    if (pending) push(pending, null);
+    pending = segment;
+  }
+  if (pending) push(pending, null);
+
   return people;
 }
 
@@ -108,7 +172,7 @@ async function apiGet(params: Record<string, string>): Promise<any> {
 
 const CATEGORY_HINTS: Record<string, string[]> = {
   software: ['Software companies'],
-  saas: ['Software companies', 'Software as a service companies'],
+  saas: ['Software as a service companies', 'Software companies'],
   fintech: ['Financial technology companies'],
   healthcare: ['Health technology companies'],
   ecommerce: ['E-commerce companies'],
@@ -119,11 +183,29 @@ const CATEGORY_HINTS: Record<string, string[]> = {
 
 const GENERIC_CATEGORIES = ['Software companies', 'Technology companies', 'Marketing companies', 'Business software companies'];
 
+/**
+ * Wikipedia titles carry a disambiguator in brackets ("Buffer (company)",
+ * "Jetti (software)"). That is not part of the company name, so it is removed
+ * before the record is created.
+ */
+export function cleanArticleName(title: string): string {
+  const trimmed = title.trim();
+  const match = trimmed.match(/^(.*?)\s*\((company|software|software company|web company|internet company|technology company|inc\.?|incorporated|ltd\.?|llc|corporation|corp\.?|group|holdings|technology|technologies)\)$/i);
+  return match ? match[1].trim() : trimmed;
+}
+
 function categoryCandidates(criteria: IcpSearchCriteria): string[] {
   const out: string[] = [];
   const industry = (criteria.industry || '').toLowerCase();
   const country = criteria.country || 'United States';
-  const bases = CATEGORY_HINTS[industry] ?? [];
+  // The sub industry carries its own hint list: an ICP for "software / saas"
+  // has to look at the SaaS category as well, otherwise only generic software
+  // companies come back.
+  const subIndustry = (criteria.subIndustry || '').toLowerCase();
+  const bases = Array.from(new Set([
+    ...(subIndustry && subIndustry !== industry ? CATEGORY_HINTS[subIndustry] ?? [] : []),
+    ...(CATEGORY_HINTS[industry] ?? []),
+  ]));
   for (const base of bases) {
     // Wikipedia names geography categories as "... of the <country>" or "... based in the <country>".
     out.push('Category:' + base + ' of the ' + country);
@@ -192,7 +274,7 @@ export async function discoverCompaniesOnWikipedia(
       const wikitext = (slots && slots.content) || '';
       const infobox = parseInfobox(wikitext);
       const website = infobox.website || infobox.url || null;
-      const name = infobox.name || page.title;
+      const name = cleanArticleName(infobox.name || page.title);
       const employees = parseEmployeeCount(infobox.num_employees || infobox.employees);
       results.push({
         name,

@@ -13,6 +13,7 @@
     "seed": "tsx src/database/seed.ts",
     "demo": "tsx scripts/demo-part1.ts",
     "demo:part2": "tsx scripts/demo-part2.ts",
+    "demo:loom": "tsx scripts/demo-loom.ts",
     "smoke": "bash scripts/smoke-test.sh",
     "test": "vitest run",
     "test:watch": "vitest"

@@ -72,6 +72,18 @@ async function main() {
     console.log('/research/:contactId -> captured (' + researchHref + ')');
   }
 
+  // Part 2: open the approved draft so the review panel is on screen.
+  await page.goto(BASE + '/outreach', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('h1', { timeout: 20000 }).catch(() => undefined);
+  await page.waitForTimeout(1500);
+  const draftButton = page.locator('table button').first();
+  if (await draftButton.count()) {
+    await draftButton.click();
+    await page.waitForTimeout(2000);
+    await page.screenshot({ path: OUT + '/outreach-detail.png', fullPage: true });
+    console.log('/outreach (draft open) -> captured');
+  }
+
   console.log('console errors:', errors.length);
   for (const err of errors.slice(0, 10)) console.log('  !', err);
   await browser.close();

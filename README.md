@@ -86,6 +86,17 @@ company, stores the sources, detects buying signals, writes a draft, scores it a
 the approval step. If the company publishes nothing that qualifies as a signal, it says so and
 writes no email - it never invents one.
 
+Run the full GTM service demo (business setup, qualification, research, draft, approval) on two
+real accounts:
+
+```bash
+npm run demo:loom -w backend
+```
+
+It writes the ICP and the product profile of the service, scores the leads, researches the ones
+that are ready, detects buying signals, writes a personalised draft and approves it. The walkthrough
+plan for a screen recording is in [docs/loom-runbook.md](docs/loom-runbook.md).
+
 Run the test suite:
 
 ```bash
@@ -168,6 +179,7 @@ profiles).
 - [docs/setup.md](docs/setup.md) - installation, configuration, first run
 - [docs/api-integrations.md](docs/api-integrations.md) - every provider, key, limits and fallbacks
 - [docs/error-handling.md](docs/error-handling.md) - retries, timeouts, failures and recovery
+- [docs/loom-runbook.md](docs/loom-runbook.md) - the recording plan for the GTM service demo
 
 ---
 
@@ -185,7 +197,7 @@ opengtm/
       workers/        job queue, workflows A-E, worker loop
       database/       Drizzle schema, client, migrations
     tests/            Vitest suite (115 tests)
-    scripts/          demo-part1.ts, demo-part2.ts - end-to-end runs against live sources
+    scripts/          demo-part1.ts, demo-part2.ts, demo-loom.ts - end-to-end runs against live sources
   frontend/           Next.js 15 + React 19 + Tailwind dashboard
   database/           SQL migrations applied by the backend
   workflows/          Workflow definitions for n8n or the built-in worker

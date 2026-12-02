@@ -51,6 +51,38 @@ export function departmentFromTitle(title: string | null | undefined): string | 
   return null;
 }
 
+/**
+ * Words that never belong to a person's name.
+ *
+ * Site navigation is written in capitals, so a card that only holds the menu
+ * looks like a name to a pattern. These words reject it.
+ */
+const NON_PERSON_WORDS = new Set([
+  'about', 'us', 'company', 'companies', 'leadership', 'services', 'service', 'analyze',
+  'promotions', 'menu', 'boards', 'products', 'product', 'solutions', 'solution', 'home',
+  'learn', 'more', 'read', 'blog', 'news', 'support', 'contact', 'careers', 'customers',
+  'customer', 'pricing', 'platform', 'overview', 'features', 'resources', 'events',
+  'partners', 'partner', 'community', 'login', 'sign', 'get', 'demo', 'start', 'stories',
+  'story', 'latest', 'newsletter', 'subscribe', 'follow', 'copyright', 'privacy', 'terms',
+  'search', 'view', 'explore', 'discover', 'join', 'apply', 'now', 'all', 'any', 'top',
+  'new', 'best', 'free', 'try', 'talk', 'who', 'what', 'why', 'how', 'when', 'where',
+  'need', 'needs', 'want', 'your', 'our', 'my', 'the', 'and', 'for', 'with', 'from',
+  'that', 'this', 'does', 'can', 'will', 'are', 'was', 'were', 'has', 'have', 'had',
+  'its', 'they', 'them', 'their', 'we', 'you', 'digital', 'systems', 'analytics',
+  'business', 'global', 'world', 'annual', 'report', 'insights', 'whitepaper', 'ebook',
+  'webinar', 'event', 'plans', 'plan', 'trial', 'book', 'filter', 'sort', 'list', 'grid',
+  'table', 'column', 'close', 'open', 'select', 'choose', 'show', 'hide', 'edit', 'delete',
+  'save', 'cancel', 'submit', 'continue', 'back', 'next', 'previous', 'skip', 'loading',
+  'error', 'success', 'warning', 'details', 'summary', 'article', 'post', 'author',
+  'review', 'comment', 'reply', 'share', 'like', 'related', 'recommended', 'popular',
+  'trending', 'newest', 'oldest', 'less', 'settings', 'profile', 'account', 'logout',
+  'signin', 'signup', 'register', 'forgot', 'reset', 'password', 'email', 'phone',
+  'address', 'city', 'country', 'state', 'zip', 'postal', 'organization', 'organisation',
+  'department', 'team', 'staff', 'employee', 'employees', 'client', 'clients', 'vendor',
+  'supplier', 'provider', 'agency', 'studio', 'labs', 'group', 'holdings', 'ventures',
+  'inc', 'llc', 'ltd', 'corp', 'gmbh', 'plc',
+]);
+
 const NAME_CLASS = /(^|[\s_-])(name|fullname|full-name|person-name|member-name|display-name)([\s_-]|$)/i;
 const TITLE_CLASS = /(^|[\s_-])(title|role|position|jobtitle|job-title|designation)([\s_-]|$)/i;
 
@@ -74,6 +106,8 @@ function isTitleish(value: string): boolean {
 /** Trim trailing prose and page chrome out of a job title. */
 function cleanTitle(value: string): string {
   let title = value.replace(/\s+/g, ' ').trim();
+  // Card text often runs two words together: "SolutionsVP Worldwide".
+  title = title.replace(/([a-z])(VP|SVP|EVP|CEO|CTO|CFO|CMO|CRO|COO|CPO|CIO|CISO|Director|Manager|Engineer|Lead|Head|President|Founder|Officer|Partner|Principal|Owner)\b/g, '$1 $2');
   // A middle dot or pipe usually separates the role from a location or extra prose.
   title = (title.split('·')[0] ?? title).trim();
   title = (title.split('|')[0] ?? title).trim();
@@ -82,13 +116,40 @@ function cleanTitle(value: string): string {
   title = title.replace(/\s*[-–—]\s*[A-Z][a-z]+\s+(about|and)\b.*$/, '');
   title = title.replace(/[.,;:$]+$/, '');
   if (title.length > 80) title = title.slice(0, 80).trim();
-  return title;
+  return stripEmployerPrefix(title);
 }
 
 /** A real person name never contains a job title keyword. */
 function nameLooksLikeLabel(value: string): boolean {
   const lower = value.toLowerCase();
   return TITLE_KEYWORDS.some((keyword) => lower.includes(keyword));
+}
+
+/** Navigation text is not a person. */
+function nameLooksLikeNavigation(value: string): boolean {
+  const words = value
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .split(/[^A-Za-z]+/)
+    .map((word) => word.toLowerCase())
+    .filter(Boolean);
+  return words.some((word) => NON_PERSON_WORDS.has(word));
+}
+
+/**
+ * The first word of a job title.
+ *
+ * Cards often put the employer between the name and the role
+ * ("Albert Autin - The Trade Desk - Lead Database Reliability Engineering"),
+ * so the role is cut out of the text and everything before it is dropped.
+ */
+const TITLE_START = /(?:^|\s)(co-?founder|founder|chief\s+[a-z]+\s+officer|ciso|ceo|cto|cfo|cmo|cro|coo|cpo|cio|svp|evp|vp|vice\s+president|president|head\s+of|director\s+of|managing\s+director|general\s+manager|partner|principal|owner|lead|manager|engineer|developer|designer|specialist|analyst|consultant|administrator|coordinator|officer|representative|marketer|recruiter|scientist|researcher)\b/i;
+
+function stripEmployerPrefix(title: string): string {
+  const match = TITLE_START.exec(title);
+  if (!match || match.index <= 0) return title;
+  const prefix = title.slice(0, match.index).trim();
+  if (!prefix || prefix.split(/\s+/).length > 4) return title;
+  return title.slice(match.index).trim();
 }
 
 const TITLE_WORD = '(?:Co-?Founder|Founder|Chief\s+[A-Za-z]+\s+Officer|CISO|CEO|CTO|CFO|CMO|CRO|COO|CPO|CIO|VP|Vice\s+President|SVP|EVP|President|Head\s+of|Director\s+of|Managing\s+Director|General\s+Manager|Partner|Principal|Owner|Lead)';
@@ -113,7 +174,10 @@ export function extractPeopleFromHtml(html: string, sourceUrl: string): Discover
     if (!name || name.length < 3 || name.length > 80) return;
     if (!looksLikeName(name)) return;
     if (nameLooksLikeLabel(name)) return;
+    if (nameLooksLikeNavigation(name)) return;
     const title = jobTitle ? cleanTitle(jobTitle) : null;
+    // A card that ends in a call to action is a link, not a person.
+    if (title && /\b(read the article|learn more|see (?:the )?(?:details|more)|download|sign up|get started|book a demo|subscribe)\b/i.test(title)) return;
     const key = name.toLowerCase() + '|' + (title || '').toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);

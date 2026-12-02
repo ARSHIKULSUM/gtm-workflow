@@ -66,11 +66,28 @@ export function isDisposableDomain(domain: string | null | undefined): boolean {
   return [...DISPOSABLE_DOMAINS].some((known) => d.endsWith('.' + known));
 }
 
+/**
+ * Keep only the characters that can appear in a mailbox name.
+ *
+ * A name that was read from a page can contain spaces and punctuation. An
+ * address is never built from those: the result would not be a valid address
+ * at all.
+ */
+function sanitizeNamePart(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9'.-]/g, '')
+    .replace(/^[.'-]+|[.'-]+$/g, '');
+}
+
 /** Candidate mailbox patterns inferred from a person's name and company domain. */
 export function inferEmailPatterns(firstName: string, lastName: string, domain: string): string[] {
-  const f = firstName.toLowerCase().trim();
-  const l = lastName.toLowerCase().trim();
+  const f = sanitizeNamePart(firstName);
+  const l = sanitizeNamePart(lastName);
   if (!f || !l || !domain) return [];
+  // A mailbox is not built from a name that is obviously page furniture.
+  if (f.length < 2 || l.length < 2 || f.length > 20 || l.length > 20) return [];
   const fi = f[0];
   const li = l[0];
   const patterns = [
@@ -85,5 +102,5 @@ export function inferEmailPatterns(firstName: string, lastName: string, domain: 
     `${f}_${l}@${domain}`,
     `${f}-${l}@${domain}`,
   ];
-  return [...new Set(patterns)];
+  return [...new Set(patterns)].filter((candidate) => isValidEmailSyntax(candidate));
 }
