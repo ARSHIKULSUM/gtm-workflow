@@ -91,6 +91,13 @@ async function proxy(request: NextRequest): Promise<Response> {
   // Operational headers: which commit is running, and where the backend URL
   // came from. They make a deployed version identifiable from the outside,
   // without a dashboard login.
+  // What this service received, without the values themselves: the two
+  // services are separate functions, and a variable can reach one of them
+  // and not the other.
+  const presence = (value: string | undefined): string =>
+    value === undefined ? 'absent' : value.trim() === '' ? 'empty' : 'present';
+  responseHeaders.set('x-opengtm-frontend-env', process.env.VERCEL_ENV ?? 'absent');
+  responseHeaders.set('x-opengtm-frontend-sync', presence(process.env.DATABASE_SYNC_URL));
   responseHeaders.set('x-opengtm-commit', process.env.VERCEL_GIT_COMMIT_SHA ?? 'local');
   responseHeaders.set(
     'x-opengtm-backend-source',

@@ -226,6 +226,7 @@ export function persistenceStatus(): {
   url: 'absent' | 'empty' | 'present';
   token: 'absent' | 'empty' | 'present';
   databasePath: string;
+  environment: string;
 } {
   return {
     enabled: isSyncEnabled,
@@ -236,6 +237,8 @@ export function persistenceStatus(): {
     url: presence(process.env.DATABASE_SYNC_URL),
     token: presence(process.env.DATABASE_AUTH_TOKEN),
     databasePath: env.DATABASE_URL,
+    // Which Vercel environment this function runs in.
+    environment: process.env.VERCEL_ENV ?? 'absent',
   };
 }
 
