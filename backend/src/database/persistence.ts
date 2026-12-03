@@ -205,18 +205,37 @@ function isSqliteFile(bytes: Buffer): boolean {
   return bytes.length >= SQLITE_MAGIC.length && bytes.subarray(0, SQLITE_MAGIC.length).equals(SQLITE_MAGIC);
 }
 
+/**
+ * Whether a variable reached the process at all, without showing its value.
+ *
+ * An empty value and a missing variable look the same after the schema has
+ * been applied, and they are fixed in different places, so they are told
+ * apart here.
+ */
+function presence(value: string | undefined): 'absent' | 'empty' | 'present' {
+  if (value === undefined) return 'absent';
+  return value.trim() === '' ? 'empty' : 'present';
+}
+
 /** What the deployment knows about the hosted store. */
 export function persistenceStatus(): {
   enabled: boolean;
   pending: boolean;
   lastStoredAt: string | null;
   lastStoredBytes: number;
+  url: 'absent' | 'empty' | 'present';
+  token: 'absent' | 'empty' | 'present';
+  databasePath: string;
 } {
   return {
     enabled: isSyncEnabled,
     pending: pendingBackup !== null || inFlight !== null,
     lastStoredAt,
     lastStoredBytes,
+    // The values themselves stay out of the response.
+    url: presence(process.env.DATABASE_SYNC_URL),
+    token: presence(process.env.DATABASE_AUTH_TOKEN),
+    databasePath: env.DATABASE_URL,
   };
 }
 
