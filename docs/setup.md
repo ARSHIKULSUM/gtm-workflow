@@ -154,6 +154,8 @@ Rules and gotchas:
   DATABASE_SYNC_URL=libsql://opengtm.turso.io
   DATABASE_AUTH_TOKEN=<token>
   ```
+  A new deployment is needed after the variables are set: the environment of a deployment that is
+  already running does not change.
   The backend then stores a snapshot of the database in that hosted database after every write and
   puts it back when the function starts, so the data is there on the next cold start. The upload is
   awaited before a write is reported as done, and a hosted store that cannot be reached never stops
