@@ -9,12 +9,18 @@ const { createServer } = require('node:http');
  * or with import(), and a .cjs file is CommonJS in every case, while a .js
  * file depends on the "type" field of the nearest package.json.
  *
- * Two rules shape this file:
+ * Three rules shape this file:
  *
  * - The server has to listen before anything else happens. The runtime grabs
  *   the HTTP server it finds listening and waits at most one second for it.
  *   Importing the whole application takes longer than that, which is what
  *   made every request fail with FUNCTION_INVOCATION_FAILED.
+ * - A request that arrives while the application is still loading is held
+ *   until it is ready. Answering with 503 straight away would let the
+ *   instance go idle, and an idle instance can be frozen by the platform:
+ *   a frozen process runs no timer, so the deadline of the database restore
+ *   would not fire until something woke the instance again. Holding the
+ *   request keeps the instance busy and the deadline running.
  * - Nothing here may throw. A dead process answers every request with
  *   FUNCTION_INVOCATION_FAILED and no explanation, so failures are logged
  *   and the server keeps answering with a readable error.
@@ -26,11 +32,18 @@ const { createServer } = require('node:http');
  */
 const port = Number(process.env.PORT) || (process.env.VERCEL ? 3000 : 4000);
 const host = process.env.HOST || '0.0.0.0';
+/** How long a request may wait for the application to finish loading. */
+const startWaitMs = Number(process.env.OPENGTM_START_WAIT_MS || 20_000);
 
 let applicationHandler = null;
 let startupError = null;
 let loadedFrom = null;
 const attempts = [];
+let readyState = 'loading';
+let resolveReady = null;
+const readyPromise = new Promise((resolve) => {
+  resolveReady = resolve;
+});
 
 function message(error) {
   if (!error) return 'unknown error';
@@ -53,21 +66,41 @@ function sendJson(response, status, payload) {
   }
 }
 
+/** Resolves after the given milliseconds, or when the signal says so. */
+function wait(ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve('timeout'), ms);
+    timer.unref?.();
+  });
+}
+
 const server = createServer(function (request, response) {
-  try {
-    if (applicationHandler) {
-      applicationHandler(request, response);
+  handle(request, response).catch((error) => {
+    try {
+      sendJson(response, 500, { error: 'The request could not be handled', detail: message(error) });
+    } catch (nested) {
+      // The response is gone already.
+    }
+  });
+});
+
+async function handle(request, response) {
+  if (!applicationHandler) {
+    // The application is still loading. The request is held, because an
+    // instance that answers and goes idle can be frozen by the platform, and
+    // a frozen instance runs no timer.
+    const ready = await Promise.race([readyPromise, wait(startWaitMs)]);
+    if (ready === 'timeout' || readyState !== 'ready' || !applicationHandler) {
+      sendJson(response, startupError ? 500 : 503, {
+        error: startupError ? 'The OpenGTM API could not start' : 'The OpenGTM API is still starting',
+        detail: startupError || undefined,
+        startup: { loadedFrom: loadedFrom, attempts: attempts },
+      });
       return;
     }
-    sendJson(response, startupError ? 500 : 503, {
-      error: startupError ? 'The OpenGTM API could not start' : 'The OpenGTM API is still starting',
-      detail: startupError || undefined,
-      startup: { loadedFrom: loadedFrom, attempts: attempts },
-    });
-  } catch (error) {
-    sendJson(response, 500, { error: 'The request could not be handled', detail: message(error) });
   }
-});
+  applicationHandler(request, response);
+}
 
 process.on('unhandledRejection', function (reason) {
   log('error', 'unhandled rejection', { err: message(reason) });
@@ -105,6 +138,8 @@ function startOf(module) {
     process.env.OPENGTM_MODULE_SOURCE = './src/application.js';
     applicationHandler = await start(server);
     loadedFrom = './src/application.js';
+    readyState = 'ready';
+    resolveReady();
     log('info', 'OpenGTM API ready', { loadedFrom: loadedFrom });
     return;
   } catch (error) {
@@ -119,6 +154,8 @@ function startOf(module) {
     process.env.OPENGTM_MODULE_SOURCE = './dist/application.js';
     applicationHandler = await start(server);
     loadedFrom = './dist/application.js';
+    readyState = 'ready';
+    resolveReady();
     log('info', 'OpenGTM API ready', { loadedFrom: loadedFrom });
     return;
   } catch (error) {
@@ -127,5 +164,7 @@ function startOf(module) {
   }
 
   startupError = 'no application module could be loaded: ' + JSON.stringify(attempts);
+  readyState = 'failed';
+  resolveReady();
   log('error', 'the OpenGTM API could not start', { attempts: attempts });
 })();
