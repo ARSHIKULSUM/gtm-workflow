@@ -141,10 +141,27 @@ Rules and gotchas:
   what turns every request into an unexplained `FUNCTION_INVOCATION_FAILED`.
 - **Never set `BACKEND_URL` yourself.** A manually set environment variable wins over the binding
   and the proxy would call the wrong host. Use `API_PROXY_TARGET` for local development.
-- **The database is ephemeral.** A function can only write to `/tmp`, and that directory does not
-  survive a cold start, so `DATABASE_URL` defaults to `/tmp/opengtm.db` on Vercel and every cold
-  start begins with an empty database. For real data, point `DATABASE_URL` at a hosted database or
-  run the backend where the disk persists - that is a deployment decision, not a code default.
+- **The database needs a hosted store to survive a cold start.** A function can only write to
+  `/tmp`, and that directory does not survive a cold start, so `DATABASE_URL` defaults to
+  `/tmp/opengtm.db` on Vercel. Without anything else, every cold start begins with an empty
+  database. To keep the data, create a hosted libSQL database (Turso) and set two variables in the
+  Vercel project environment:
+  ```bash
+  turso db create opengtm
+  turso db tokens create opengtm   # use this token as DATABASE_AUTH_TOKEN
+  ```
+  ```bash
+  DATABASE_SYNC_URL=libsql://opengtm.turso.io
+  DATABASE_AUTH_TOKEN=<token>
+  ```
+  The backend then stores a snapshot of the database in that hosted database after every write and
+  puts it back when the function starts, so the data is there on the next cold start. The upload is
+  awaited before a write is reported as done, and a hosted store that cannot be reached never stops
+  the deployment: it starts empty and tries again on the next write.
+  `GET /api/health` reports `persistence.enabled` and `persistence.lastStoredAt`, so the state of
+  the store is visible without reading the logs.
+  Note that the snapshot is a copy of the whole database: two function instances writing at the same
+  time keep the last upload, not both writes.
 - **The background worker is off.** `WORKER_ENABLED` defaults to `false` on Vercel, because a
   function is not a long-lived process. Run work through the explicit endpoints
   (`POST /api/discovery/companies/run`, `POST /api/research/run`,

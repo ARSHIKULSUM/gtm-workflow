@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { and, eq, ne } from 'drizzle-orm';
 import { db, schema } from '../database/client.js';
+import { persistenceStatus } from '../database/persistence.js';
 import { providerStatus, env } from '../config/env.js';
 import { startup } from '../startup-state.js';
 import { createIcp, deleteIcp, getIcp, listIcps, updateIcp, type IcpInput } from '../modules/icp/icp.service.js';
@@ -36,6 +37,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     service: 'opengtm',
     ready: startup.ready,
     time: new Date().toISOString(),
+    // Whether the database survives a cold start, and when it was last stored.
+    persistence: persistenceStatus(),
   }));
 
   app.get('/api/providers/status', async () => ({

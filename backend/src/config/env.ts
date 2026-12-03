@@ -47,6 +47,11 @@ const schema = z.object({
   // A Vercel function can only write to /tmp and the file does not survive a
   // cold start, so the database lives there by default (docs/setup.md).
   DATABASE_URL: z.string().default(isServerless ? '/tmp/opengtm.db' : './data/opengtm.db'),
+  // The hosted libSQL database (Turso) that keeps the database between cold
+  // starts. Without it the data only lives on the machine that wrote it.
+  DATABASE_SYNC_URL: optionalString,
+  // The credential of the hosted database.
+  DATABASE_AUTH_TOKEN: optionalString,
 
   MINIMAX_API_KEY: optionalString,
   MINIMAX_API_BASE_URL: z.string().default('https://api.minimax.io/v1'),

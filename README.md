@@ -179,9 +179,11 @@ the binding and the proxy would call the wrong host. Use `API_PROXY_TARGET` for 
 Two Vercel-specific behaviours are handled in the code:
 
 - **Database**: the filesystem of a function is read-only except `/tmp`, and that directory does
-  not survive a cold start, so `DATABASE_URL` defaults to `/tmp/opengtm.db` on Vercel. The data is
-  therefore ephemeral - read [docs/setup.md](docs/setup.md#deploy-on-vercel) before using it with
-  real data.
+  not survive a cold start, so `DATABASE_URL` defaults to `/tmp/opengtm.db` on Vercel. To keep the
+  data between cold starts, set `DATABASE_SYNC_URL` and `DATABASE_AUTH_TOKEN` in the project
+  environment to a hosted libSQL database (Turso): the backend stores a snapshot there after every
+  write and puts it back when the function starts - see
+  [docs/setup.md](docs/setup.md#deploy-on-vercel).
 - **Background worker**: a function is not a long-lived process, so `WORKER_ENABLED` defaults to
   `false` on Vercel. Run work through the explicit `POST /api/discovery/companies/run`,
   `POST /api/research/run` and `POST /api/research/:contactId/run` endpoints instead.

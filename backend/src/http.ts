@@ -4,6 +4,8 @@ import { registerRoutes } from './api/routes.js';
 import { APP_OPTIONS } from './app-options.js';
 import { env } from './config/env.js';
 import { runMigrations } from './database/migrate.js';
+import { backupBytes } from './database/client.js';
+import { flushPendingSnapshot, scheduleSnapshot } from './database/persistence.js';
 import { startWorker } from './workers/worker.js';
 import { logger } from './utils/logger.js';
 
@@ -41,6 +43,16 @@ export function configureApp(app: FastifyInstance): void {
     });
   });
 
+  // A write is only reported as done once the database is in the hosted
+  // store, so the answer waits for the upload. The upload is bounded and a
+  // failure never breaks the answer.
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      await flushPendingSnapshot();
+    }
+    return payload;
+  });
+
   app.setNotFoundHandler((request, reply) => {
     reply.status(404).send({ error: 'Not found: ' + request.url });
   });
@@ -64,6 +76,8 @@ export function configureApp(app: FastifyInstance): void {
 export function prepareDatabase(): void {
   const migrations = runMigrations();
   log.info('database ready', { applied: migrations.applied.length, skipped: migrations.skipped.length });
+  // The schema may have changed, so the hosted snapshot is refreshed.
+  scheduleSnapshot(backupBytes);
 }
 
 /**
