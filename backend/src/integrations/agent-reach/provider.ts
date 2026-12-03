@@ -2,7 +2,7 @@ import { env } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
 import { companyMatches, mentionsCompany } from '../../utils/company.js';
 import { isAgentReachEnabled, runAgentReach } from './client.js';
-import { AGENT_REACH_SOURCE, type AgentReachEnvelope } from './types.js';
+import { AGENT_REACH_PUBLIC_SOURCE, AGENT_REACH_SOURCE, type AgentReachEnvelope } from './types.js';
 import type {
   ResearchOptions,
   ResearchProvider,
@@ -24,6 +24,20 @@ interface ChannelPlan {
   action: string;
   sourceType: ResearchSourceType;
   build: (target: ResearchTarget, limit: number) => string[];
+  /**
+   * True when Agent Reach knows a public route for this channel.
+   *
+   * A public route reads pages that need no login. It is the fallback for a
+   * channel whose browser session is missing: the evidence is weaker and the
+   * scope is narrower, but the run keeps its signal instead of losing it.
+   */
+  publicRoute: boolean;
+  /**
+   * True when the browser session of a person is needed for the full result.
+   *
+   * A channel that needs a session can still answer from its public route.
+   */
+  sessionRequired: boolean;
   note: string;
 }
 
@@ -45,6 +59,8 @@ const PLANS: Record<string, ChannelPlan> = {
       args.push('--limit', String(limit));
       return args;
     },
+    sessionRequired: true,
+    publicRoute: true,
     note: 'Job postings of the company. Two revenue-facing roles are a hiring signal.',
   },
   boss: {
@@ -58,6 +74,8 @@ const PLANS: Record<string, ChannelPlan> = {
       args.push('--limit', String(limit));
       return args;
     },
+    sessionRequired: true,
+    publicRoute: true,
     note: 'Job postings from a job board that needs a browser session.',
   },
   youtube: {
@@ -65,6 +83,8 @@ const PLANS: Record<string, ChannelPlan> = {
     action: 'search',
     sourceType: 'web',
     build: (target, limit) => [target.companyName, '--limit', String(limit)],
+    sessionRequired: false,
+    publicRoute: false,
     note: 'Videos and talks about the company, such as a founder on a podcast.',
   },
   reddit: {
@@ -72,6 +92,8 @@ const PLANS: Record<string, ChannelPlan> = {
     action: 'search',
     sourceType: 'web',
     build: (target, limit) => [target.companyName, '--limit', String(limit)],
+    sessionRequired: true,
+    publicRoute: true,
     note: 'Posts that mention the company.',
   },
   twitter: {
@@ -79,6 +101,8 @@ const PLANS: Record<string, ChannelPlan> = {
     action: 'search',
     sourceType: 'web',
     build: (target, limit) => [target.companyName, '--limit', String(limit)],
+    sessionRequired: true,
+    publicRoute: true,
     note: 'Posts that mention the company. Experimental channel.',
   },
   xiaohongshu: {
@@ -86,6 +110,8 @@ const PLANS: Record<string, ChannelPlan> = {
     action: 'search',
     sourceType: 'web',
     build: (target, limit) => [target.companyName, '--limit', String(limit)],
+    sessionRequired: true,
+    publicRoute: true,
     note: 'Notes that mention the company. Needs a login.',
   },
   github: {
@@ -93,9 +119,30 @@ const PLANS: Record<string, ChannelPlan> = {
     action: 'search',
     sourceType: 'web',
     build: (target, limit) => [target.companyName, '--limit', String(limit)],
+    sessionRequired: false,
+    publicRoute: false,
     note: 'Repositories of the company. A new repository is an engineering signal.',
   },
 };
+
+/**
+ * The error codes that mean the session route cannot work right now.
+ *
+ * NEED_LOGIN is a missing login, NEED_SETUP is a missing browser. Both leave
+ * the channel unusable, and both are fixed by reading the same pages without
+ * a session.
+ */
+const PUBLIC_ROUTE_FALLBACK_CODES = new Set(['NEED_LOGIN', 'NEED_SETUP']);
+
+/**
+ * The arguments that ask a channel for its public route.
+ *
+ * Agent Reach reads the same pages without a login when the route is asked
+ * for explicitly. The evidence is public, so no account is involved.
+ */
+function publicRouteArgs(args: string[]): string[] {
+  return [...args, '--backend', 'public-web'];
+}
 
 /** Every channel the provider knows. */
 export function agentReachChannelIds(): string[] {
@@ -130,7 +177,7 @@ const COMPANY_FIELDS = [
 ];
 const DATE_FIELDS = [
   'postedAt', 'posted_at', 'publishedAt', 'published_at', 'listedAt', 'listed_at',
-  'datePosted', 'date', 'createdAt', 'created_at',
+  'listed', 'datePosted', 'datePostedFormatted', 'date', 'createdAt', 'created_at',
 ];
 
 /** A URL that the item does not give as a field but that can be built. */
@@ -171,10 +218,19 @@ function normalizeDate(value: string | null): string | null {
  * signal, so it is dropped. When the source does not report a company at
  * all, the posting is only kept when the text names the company itself.
  */
-function belongsToCompany(record: Record<string, unknown>, target: ResearchTarget): boolean {
+function belongsToCompany(
+  record: Record<string, unknown>,
+  target: ResearchTarget,
+  titleOnly: boolean = false,
+): boolean {
   const company = pick(record, COMPANY_FIELDS);
   if (company) return companyMatches(company, target.companyName);
-  const haystack = (pick(record, JOB_TITLE_FIELDS) ?? '') + ' ' + (pick(record, TEXT_FIELDS) ?? '');
+  const title = pick(record, JOB_TITLE_FIELDS) ?? '';
+  // A source that names no company is only kept when its title names the
+  // company, because a public search returns postings of many companies
+  // and the body of a posting may mention the searched name in passing.
+  if (titleOnly) return mentionsCompany(title, target.companyName);
+  const haystack = title + ' ' + (pick(record, TEXT_FIELDS) ?? '');
   return mentionsCompany(haystack, target.companyName);
 }
 
@@ -189,6 +245,8 @@ export function toSource(
   item: unknown,
   plan: ChannelPlan,
   target: ResearchTarget,
+  providerId: string = AGENT_REACH_SOURCE,
+  options: { titleOnlyCompanyCheck?: boolean } = {},
 ): ResearchSourceItem | null {
   if (!item || typeof item !== 'object') return null;
   const record = item as Record<string, unknown>;
@@ -196,11 +254,11 @@ export function toSource(
   const title = pick(record, isJob ? JOB_TITLE_FIELDS : WEB_TITLE_FIELDS);
   const url = pick(record, isJob ? JOB_URL_FIELDS : WEB_URL_FIELDS) ?? syntheticUrl(record, plan);
   if (!url) return null;
-  if (isJob && !belongsToCompany(record, target)) return null;
+  if (isJob && !belongsToCompany(record, target, options.titleOnlyCompanyCheck)) return null;
   const snippet = pick(record, TEXT_FIELDS);
   const text = (title ?? '') + ' ' + (snippet ?? '');
   return {
-    provider: AGENT_REACH_SOURCE,
+    provider: providerId,
     sourceType: plan.sourceType,
     title,
     url,
@@ -265,6 +323,34 @@ export class AgentReachResearchProvider implements ResearchProvider {
         continue;
       }
       if (!envelope.ok) {
+        const code = envelope.error?.code ?? 'unknown';
+        // The session route cannot work: a login is missing or the browser
+        // is not set up. The same pages can be read without a session, so
+        // the channel is asked again over its public route instead of being
+        // dropped. No account is involved in that route.
+        const room = requests < env.AGENT_REACH_MAX_REQUESTS_PER_RUN;
+        if (plan.publicRoute && room && PUBLIC_ROUTE_FALLBACK_CODES.has(code)) {
+          requests += 1;
+          log.info('the session route is unavailable, the public route is used', {
+            channel: id,
+            code,
+          });
+          try {
+            envelope = await runAgentReach({
+              channel: plan.channel,
+              action: plan.action,
+              args: publicRouteArgs(plan.build(target, limit)),
+            });
+          } catch (error) {
+            log.warn('the public route could not be reached', { channel: id, err: String(error) });
+            continue;
+          }
+        }
+      }
+      // The envelope says which route answered: a public route is read
+      // without an account, so those items are stored apart.
+      const usedPublicRoute = envelope.backend === 'public-web';
+      if (!envelope.ok) {
         log.warn('the Agent Reach channel did not answer', {
           channel: id,
           code: envelope.error?.code ?? 'unknown',
@@ -274,8 +360,11 @@ export class AgentReachResearchProvider implements ResearchProvider {
       }
       let mapped = 0;
       let dropped = 0;
+      // An item that was read over the public route was never behind an
+      // account, so it is stored under its own source id.
+      const sourceId = usedPublicRoute ? AGENT_REACH_PUBLIC_SOURCE : AGENT_REACH_SOURCE;
       for (const item of envelope.items) {
-        const source = toSource(item, plan, target);
+        const source = toSource(item, plan, target, sourceId, { titleOnlyCompanyCheck: usedPublicRoute });
         if (!source) {
           dropped += 1;
           continue;
@@ -290,6 +379,7 @@ export class AgentReachResearchProvider implements ResearchProvider {
         items: envelope.items.length,
         mapped,
         dropped,
+        route: usedPublicRoute ? 'public' : 'session',
       });
     }
     return sources.slice(0, options.maxItems);

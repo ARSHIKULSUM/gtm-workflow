@@ -47,6 +47,8 @@ export function agentReachStatus(): AgentReachStatus {
       action: plan?.action ?? '',
       sourceType: plan?.sourceType ?? 'web',
       enabled: true,
+      sessionRequired: plan?.sessionRequired ?? false,
+      publicRoute: plan?.publicRoute ?? false,
       note: plan?.note ?? '',
     };
   });

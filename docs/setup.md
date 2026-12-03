@@ -125,12 +125,17 @@ cloudflared tunnel --url http://127.0.0.1:8787
 The tunnel prints a public address; use that one for `AGENT_REACH_URL`. The token is what keeps the
 bridge closed, so keep it secret.
 
-**The LinkedIn channel needs a session once.** Job postings are behind a login, so run this on the
-machine that holds the browser session and log in in the window it opens:
+**A LinkedIn login is optional.** Job postings are behind a login for the full result, so run this
+on the machine that holds the browser session if you want the complete list:
 
 ```bash
 agent-reach login linkedin
 ```
+
+Without that login the pipeline still works. When a channel answers `NEED_LOGIN` or `NEED_SETUP`, the
+backend asks it again over its **public route**, which reads the same pages without an account. Those
+items are stored under the source id `agent_reach_public`, so the evidence trail shows that no
+account was involved. A public item is only kept when its title names the company.
 
 `agent-reach doctor` shows which channels are ready, which need to be added with `agent-reach add
 <channel>` and which are still unverified.
@@ -161,6 +166,8 @@ Rules that apply:
 - `AGENT_REACH_MAX_REQUESTS_PER_RUN` (default 6) caps how many commands one research run may spend,
   because every command touches a platform that can rate-limit or block.
 - Every item keeps the source id `agent_reach`, so the evidence trail shows where a signal came from.
+  An item that was read over a public route keeps the source id `agent_reach_public` instead: no
+  account was involved in reading it.
 - A job posting that names another company is dropped: it would become a false hiring signal.
 - The worker runs **one command at a time**, because the browser behind Agent Reach is shared, and it
   binds to the loopback address unless `AGENT_REACH_WORKER_ALLOW_REMOTE=true`.

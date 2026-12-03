@@ -19,13 +19,13 @@ const TARGET: ResearchTarget = {
   companyLocation: 'Berlin, Germany',
 };
 
-function envelope(items: unknown[], ok = true): string {
+function envelope(items: unknown[], ok = true, backend = 'fake'): string {
   return JSON.stringify({
     schema_version: 1,
     ok,
     channel: 'linkedin',
     action: 'jobs',
-    backend: 'fake',
+    backend,
     items,
     meta: null,
     error: ok ? null : { code: 'NEED_LOGIN', message: 'log in first' },
@@ -200,6 +200,53 @@ describe('the Agent Reach provider', () => {
 
     // A missing login is reported by the tool, and it never breaks the run.
     expect(sources).toEqual([]);
+  });
+
+  it('falls back to the public route when the session route needs a login', async () => {
+    vi.stubEnv('AGENT_REACH_ENABLED', 'true');
+    vi.stubEnv('AGENT_REACH_URL', 'http://127.0.0.1:8787');
+    vi.stubEnv('AGENT_REACH_CHANNELS', 'linkedin');
+    const fetchMock = stubFetch([
+      envelope([], false),
+      envelope(
+        [
+          {
+            title: 'Head of Sales at Example Software',
+            url: 'https://www.linkedin.com/jobs/view/55',
+          },
+        ],
+        true,
+        'public-web',
+      ),
+    ]);
+
+    const { AgentReachResearchProvider } = await import('../src/integrations/agent-reach/provider.js');
+    const provider = new AgentReachResearchProvider();
+    const sources = await provider.collect(TARGET, { maxItems: 10, maxPages: 2, includePerson: false });
+
+    // The channel answered anyway, so the run keeps its signal.
+    expect(sources).toHaveLength(1);
+    // An item read over a public route was never behind an account.
+    expect(sources[0]!.provider).toBe('agent_reach_public');
+    // The second call asked for the public route.
+    const second = JSON.parse(String(fetchMock.mock.calls[1]![1].body));
+    expect(second.args).toContain('--backend');
+    expect(second.args).toContain('public-web');
+  });
+
+  it('does not fall back for a channel that has no public route', async () => {
+    vi.stubEnv('AGENT_REACH_ENABLED', 'true');
+    vi.stubEnv('AGENT_REACH_URL', 'http://127.0.0.1:8787');
+    vi.stubEnv('AGENT_REACH_CHANNELS', 'youtube');
+    const fetchMock = stubFetch([envelope([], false)]);
+
+    const { AgentReachResearchProvider } = await import('../src/integrations/agent-reach/provider.js');
+    const provider = new AgentReachResearchProvider();
+    const sources = await provider.collect(TARGET, { maxItems: 10, maxPages: 2, includePerson: false });
+
+    expect(sources).toEqual([]);
+    // Only the one attempt: there is no public route to try.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('stops at the request limit of the run', async () => {

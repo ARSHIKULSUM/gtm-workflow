@@ -271,6 +271,11 @@ bridges it to the backend over HTTP.
 - `AGENT_REACH_CHANNELS` picks the channels (default `linkedin,youtube`) and
   `AGENT_REACH_MAX_REQUESTS_PER_RUN` caps how many commands one run may spend.
 - Every item keeps the source id `agent_reach`, and a posting that names another company is dropped.
+- A login is optional. When the session route answers `NEED_LOGIN` or `NEED_SETUP`, the channel is asked
+  again over its public route, which reads the same pages without an account. Those items are stored
+  under the source id `agent_reach_public`, so the evidence trail shows that no account was involved.
+  A public item is only kept when its title names the company, because a public search returns postings
+  of many companies.
 
 ---
 

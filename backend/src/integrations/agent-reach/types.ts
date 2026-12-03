@@ -20,6 +20,15 @@ import type { ResearchSourceType } from '../research/types.js';
 /** The source id every item of this provider is stored with. */
 export const AGENT_REACH_SOURCE = 'agent_reach';
 
+/**
+ * The source id of an item that was read over a public route.
+ *
+ * A public route needs no login, so an item with this id was never behind an
+ * account. Keeping the two apart makes the evidence trail honest: a reviewer
+ * can see which items came from a session and which did not.
+ */
+export const AGENT_REACH_PUBLIC_SOURCE = 'agent_reach_public';
+
 export interface AgentReachErrorPayload {
   /** NEED_LOGIN, RATE_LIMITED, TIMEOUT, PLATFORM_BLOCKED, ... */
   code: string;
@@ -69,5 +78,9 @@ export interface AgentReachChannelStatus {
   action: string;
   sourceType: ResearchSourceType;
   enabled: boolean;
+  /** True when the full result needs the browser session of a person. */
+  sessionRequired: boolean;
+  /** True when the channel can also answer without a login. */
+  publicRoute: boolean;
   note: string;
 }
