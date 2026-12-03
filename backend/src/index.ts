@@ -1,107 +1,27 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { startup } from './startup-state.js';
+import { createServer } from 'node:http';
+import Fastify from 'fastify';
 
 /**
- * Server entrypoint.
+ * DIAGNOSTIC ENTRYPOINT - temporary.
  *
- * Vercel's runtime imports this module, grabs the HTTP server it finds
- * listening, and waits at most one second for it. Two things follow from that:
- *
- * - this file must not import the application. Importing the routes, the
- *   database and the integrations takes about a thousand modules and longer
- *   than the runtime is willing to wait, which is what made every request
- *   fail with FUNCTION_INVOCATION_FAILED.
- * - the server has to listen before anything else happens, so it is created
- *   and started here, in the first few milliseconds.
- *
- * The application is loaded in the background and takes over the server when
- * it is ready. A request that arrives before that waits for the application
- * instead of reaching an empty server, and an application that cannot start is
- * reported as HTTP 503 with the reason instead of an opaque
- * "FUNCTION_INVOCATION_FAILED".
+ * The function must be invocable on its own: a server that only answers, with
+ * no application, no database and no migrations. If this answers, the platform
+ * can invoke the function and the failure is inside the application load; if
+ * it does not answer, the platform never gets to run the module.
  */
-const port = Number(process.env.PORT) || (process.env.VERCEL ? 3000 : 4000);
-const host = process.env.HOST || '0.0.0.0';
+const app = Fastify({ logger: false });
+void app;
 
-type FastifyHandler = (request: IncomingMessage, response: ServerResponse) => void;
-
-let markReady: () => void = () => {};
-const ready = new Promise<void>((resolve) => {
-  markReady = resolve;
-});
-
-/** Replaced by the application handler once the application is loaded. */
-let applicationHandler: FastifyHandler = (_request, response) => {
-  sendNotReady(response);
-};
-
-const server = createServer((request: IncomingMessage, response: ServerResponse) => {
-  void handle(request, response);
-});
-
-server.on('error', (error: Error) => {
-  log('error', 'server error', { err: error.message });
-});
-
-// Start listening immediately: this is what the runtime captures.
-server.listen(port, host);
-
-async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-  if (!startup.ready && !startup.error) {
-    await ready;
-  }
-  applicationHandler(request, response);
-}
-
-function sendNotReady(response: ServerResponse): void {
-  response.writeHead(503, { 'content-type': 'application/json' });
+const server = createServer((_request, response) => {
+  response.writeHead(200, { 'content-type': 'application/json' });
   response.end(
     JSON.stringify({
-      error: startup.error ? 'The OpenGTM API could not start' : 'The OpenGTM API is still starting',
-      detail: startup.error ?? undefined,
-      startup,
+      ok: true,
+      node: process.version,
+      commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
+      port: process.env.PORT ?? null,
     }),
   );
-}
-
-function log(level: 'info' | 'error', msg: string, meta: Record<string, unknown> = {}): void {
-  const line = JSON.stringify({ ts: new Date().toISOString(), level, scope: 'opengtm:server', msg, ...meta });
-  if (level === 'error') console.error(line);
-  else console.log(line);
-}
-
-const startedAt = Date.now();
-
-void (async () => {
-  // "fastify" is imported here, on purpose: the framework preset looks for a
-  // literal fastify import when it picks the entrypoint, and the bundler
-  // traces the import into the function bundle.
-  const [{ default: Fastify }, { APP_OPTIONS }, { configureApp, prepareDatabase, startBackgroundWorker }] =
-    await Promise.all([import('fastify'), import('./app-options.js'), import('./http.js')]);
-
-  const app = Fastify({
-    ...APP_OPTIONS,
-    // The server is created here, so the runtime sees it; the application only
-    // gets to use it, the request handling stays with the handler above.
-    serverFactory: (handler) => {
-      applicationHandler = handler;
-      return server;
-    },
-  });
-
-  prepareDatabase();
-  configureApp(app);
-  await app.ready();
-  startBackgroundWorker();
-
-  startup.ready = true;
-  startup.loadedInMs = Date.now() - startedAt;
-  markReady();
-  log('info', 'OpenGTM API ready', { loadedInMs: startup.loadedInMs });
-})().catch((error: unknown) => {
-  const detail = error instanceof Error ? error.message : String(error);
-  startup.error = detail;
-  startup.loadedInMs = Date.now() - startedAt;
-  markReady();
-  log('error', 'fatal startup error', { err: detail });
 });
+
+server.listen(Number(process.env.PORT) || 3000, '0.0.0.0');
