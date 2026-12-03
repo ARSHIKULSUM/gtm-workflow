@@ -160,6 +160,80 @@ describe('the hosted database snapshot', () => {
     }
   });
 
+  it('reports that a store that did not answer in time was given up on', async () => {
+    vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
+    execute.mockImplementation(() => new Promise(() => {}));
+
+    vi.useFakeTimers();
+    try {
+      const { restoreSnapshotIfMissing, restoreState, restoreTimings } = await import(
+        '../src/database/persistence.js'
+      );
+      const promise = restoreSnapshotIfMissing(tempFile('opengtm.db'));
+      await vi.advanceTimersByTimeAsync(9_000);
+      await expect(promise).resolves.toBe(false);
+
+      expect(restoreState()).toBe('timeout');
+      expect(restoreTimings().deadlineFired).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never overwrites the stored database when the restore failed', async () => {
+    vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
+    execute.mockRejectedValue(new Error('the hosted store is unreachable'));
+
+    const {
+      flushPendingSnapshot,
+      persistenceStatus,
+      restoreSnapshotIfMissing,
+      restoreState,
+      scheduleSnapshot,
+    } = await import('../src/database/persistence.js');
+
+    expect(await restoreSnapshotIfMissing(tempFile('opengtm.db'))).toBe(false);
+    expect(restoreState()).toBe('failed');
+    // The stored workspace is still there, so this instance must not replace it
+    // with the empty database it holds.
+    expect(persistenceStatus().uploadsAllowed).toBe(false);
+
+    scheduleSnapshot(async () => Buffer.from('an empty database'));
+    expect(await flushPendingSnapshot()).toBe(false);
+
+    const insert = execute.mock.calls.find((call) => {
+      const statement = call[0];
+      const sql = typeof statement === 'string' ? statement : (statement as { sql: string }).sql;
+      return sql.startsWith('INSERT INTO db_snapshot');
+    });
+    expect(insert).toBeUndefined();
+  });
+
+  it('reports how long each step of the restore took', async () => {
+    vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
+    const snapshot = sqliteBytes();
+    execute.mockImplementation(async (statement: unknown) => {
+      const sql = typeof statement === 'string' ? statement : (statement as { sql: string }).sql;
+      if (sql.startsWith('SELECT')) return { rows: [{ snapshot }] };
+      return { rows: [] };
+    });
+
+    const { restoreSnapshotIfMissing, restoreTimings, persistenceStatus } = await import(
+      '../src/database/persistence.js'
+    );
+    await restoreSnapshotIfMissing(tempFile('opengtm.db'));
+
+    const timings = restoreTimings();
+    expect(timings.bytes).toBe(snapshot.length);
+    expect(timings.deadlineFired).toBe(false);
+    expect(timings.selectMs).toBeGreaterThanOrEqual(0);
+    expect(timings.tableMs).toBeGreaterThanOrEqual(0);
+    expect(timings.writeMs).toBeGreaterThanOrEqual(0);
+    // A restore that worked leaves this instance free to upload again.
+    expect(persistenceStatus().uploadsAllowed).toBe(true);
+    expect(persistenceStatus().restore).toBe('restored');
+  });
+
   it('uploads the database after a write', async () => {
     vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
     execute.mockImplementation(async () => ({ rows: [] }));

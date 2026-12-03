@@ -21,6 +21,7 @@ export default function DashboardPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [providers, setProviders] = useState<Record<string, boolean>>({});
   const [hosted, setHosted] = useState(false);
+  const [restore, setRestore] = useState('none');
   const [error, setError] = useState<string | null>(null);
 
   const load = async (): Promise<void> => {
@@ -30,13 +31,19 @@ export default function DashboardPage() {
         apiGet<{ jobs: Job[] }>('/api/jobs?limit=8'),
         apiGet<{ providers: Record<string, boolean> }>('/api/providers/status'),
         // A missing health endpoint must not break the page.
-        apiGet<{ persistence?: { enabled?: boolean } }>('/api/health').catch(() => ({ persistence: { enabled: false } })),
+        apiGet<{ persistence?: { enabled?: boolean; restore?: string } }>('/api/health').catch(
+          (): { persistence?: { enabled?: boolean; restore?: string } } => ({
+            persistence: { enabled: false },
+          }),
+        ),
       ]);
       setOverview(o);
       setJobs(j.jobs);
       setProviders(p.providers);
       // Whether the database lives in the hosted store or only on this machine.
       setHosted(Boolean(h.persistence?.enabled));
+      // What happened to the stored database when this instance started.
+      setRestore(h.persistence?.restore ?? 'none');
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -66,6 +73,8 @@ export default function DashboardPage() {
   // A fresh clone has no database: the file is not part of the repository, so
   // every number is zero until the pipeline has run once.
   const empty = overview.companiesDiscovered === 0 && overview.contactsDiscovered === 0;
+  // The stored workspace could not be read, so this instance started empty.
+  const restoreBroken = restore === 'timeout' || restore === 'failed';
 
   return (
     <div className="space-y-6">
@@ -78,8 +87,22 @@ export default function DashboardPage() {
 
       {empty ? (
         <div className="card border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <p className="font-medium">{hosted ? 'This workspace is empty.' : 'This workspace has an empty database.'}</p>
-          {hosted ? (
+          <p className="font-medium">
+            {restoreBroken
+              ? 'The stored workspace could not be read.'
+              : hosted
+                ? 'This workspace is empty.'
+                : 'This workspace has an empty database.'}
+          </p>
+          {restoreBroken ? (
+            <p className="mt-1 text-amber-800">
+              {restore === 'timeout'
+                ? 'The hosted store did not answer in time,'
+                : 'The hosted store could not be reached,'}{' '}
+              so this instance started with an empty database. Nothing was lost: this instance will not overwrite
+              what is stored, and the next start reads the stored workspace again.
+            </p>
+          ) : hosted ? (
             <p className="mt-1 text-amber-800">
               Nothing has been created yet. The database is kept in the hosted store, so everything you add from
               here on is still there after a restart. Create an ICP profile and press{' '}

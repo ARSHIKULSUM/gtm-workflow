@@ -102,6 +102,7 @@ function startOf(module) {
     const module = await import('./src/application.js');
     const start = startOf(module);
     if (!start) throw new Error('the module does not export startApplication');
+    process.env.OPENGTM_MODULE_SOURCE = './src/application.js';
     applicationHandler = await start(server);
     loadedFrom = './src/application.js';
     log('info', 'OpenGTM API ready', { loadedFrom: loadedFrom });
@@ -115,6 +116,7 @@ function startOf(module) {
     const module = await import('./dist/application.js');
     const start = startOf(module);
     if (!start) throw new Error('the module does not export startApplication');
+    process.env.OPENGTM_MODULE_SOURCE = './dist/application.js';
     applicationHandler = await start(server);
     loadedFrom = './dist/application.js';
     log('info', 'OpenGTM API ready', { loadedFrom: loadedFrom });

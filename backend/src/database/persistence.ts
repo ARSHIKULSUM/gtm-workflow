@@ -46,8 +46,44 @@ let lastStoredAt: string | null = null;
 let lastStoredBytes = 0;
 
 /** What happened to the stored snapshot the last time the application started. */
-type RestoreState = 'none' | 'restored' | 'ignored';
+export type RestoreState = 'none' | 'restored' | 'ignored' | 'timeout' | 'failed';
 let lastRestore: RestoreState = 'none';
+
+/**
+ * How long each step of the last restore took.
+ *
+ * A cold start that takes seconds has to be told apart from one that is
+ * broken, and that is only possible when every step is measured.
+ */
+export interface RestoreTimings {
+  /** Time spent creating the client for the hosted store. */
+  clientMs: number;
+  /** Time spent making sure the snapshot table exists. */
+  tableMs: number;
+  /** Time spent reading the stored snapshot. */
+  selectMs: number;
+  /** Time spent writing the snapshot to the disk. */
+  writeMs: number;
+  /** The size of the snapshot that was read, in bytes. */
+  bytes: number;
+  /** Whether the deadline fired before the store answered. */
+  deadlineFired: boolean;
+}
+
+let lastRestoreTimings: RestoreTimings = emptyTimings();
+
+/**
+ * Whether this instance may write to the hosted store.
+ *
+ * An instance that could not put the stored database back holds an empty
+ * database. Uploading that empty database would destroy the stored workspace,
+ * so an instance that did not restore never uploads.
+ */
+let uploadsAllowed = true;
+
+function emptyTimings(): RestoreTimings {
+  return { clientMs: 0, tableMs: 0, selectMs: 0, writeMs: 0, bytes: 0, deadlineFired: false };
+}
 
 /**
  * The address of the hosted database.
@@ -73,13 +109,21 @@ function remote(): Client {
   return client;
 }
 
-async function ensureTable(): Promise<void> {
-  if (tableReady) return;
+/**
+ * Make sure the table that holds the snapshot exists.
+ *
+ * Returns how long the call took, because a first call to a store that is far
+ * away can be slow, and that time has to show up in the start-up report.
+ */
+async function ensureTable(): Promise<number> {
+  if (tableReady) return 0;
+  const started = Date.now();
   await remote().execute(
     'CREATE TABLE IF NOT EXISTS ' + SNAPSHOT_TABLE
       + ' (name TEXT PRIMARY KEY, snapshot BLOB NOT NULL, updated_at TEXT NOT NULL)',
   );
   tableReady = true;
+  return Date.now() - started;
 }
 
 async function store(bytes: Buffer): Promise<void> {
@@ -92,17 +136,32 @@ async function store(bytes: Buffer): Promise<void> {
   });
 }
 
-/** Read the stored snapshot, when there is one. */
-export async function readSnapshot(): Promise<Buffer | null> {
-  if (!isSyncEnabled) return null;
-  await ensureTable();
+/** Read the stored snapshot, when there is one, and measure how long it took. */
+async function readSnapshotWithTimings(timings: RestoreTimings): Promise<Buffer | null> {
+  const clientStart = Date.now();
+  remote();
+  timings.clientMs = Date.now() - clientStart;
+
+  timings.tableMs = await ensureTable();
+
+  const selectStart = Date.now();
   const result = await remote().execute({
     sql: 'SELECT snapshot FROM ' + SNAPSHOT_TABLE + ' WHERE name = ?',
     args: [SNAPSHOT_NAME],
   });
+  timings.selectMs = Date.now() - selectStart;
+
   const row = result.rows[0] as unknown as { snapshot: Uint8Array } | undefined;
   if (!row) return null;
-  return Buffer.from(row.snapshot);
+  const bytes = Buffer.from(row.snapshot);
+  timings.bytes = bytes.length;
+  return bytes;
+}
+
+/** Read the stored snapshot, when there is one. */
+export async function readSnapshot(): Promise<Buffer | null> {
+  if (!isSyncEnabled) return null;
+  return readSnapshotWithTimings(emptyTimings());
 }
 
 /** What happened to the stored snapshot the last time the application started. */
@@ -110,9 +169,14 @@ export function restoreState(): RestoreState {
   return lastRestore;
 }
 
+/** How long each step of the last restore took. */
+export function restoreTimings(): RestoreTimings {
+  return { ...lastRestoreTimings };
+}
+
 /** Store the given bytes as the snapshot the next cold start restores. */
 export async function writeSnapshot(bytes: Buffer): Promise<void> {
-  if (!isSyncEnabled) return;
+  if (!isSyncEnabled || !uploadsAllowed) return;
   await store(bytes);
   lastStoredAt = new Date().toISOString();
   lastStoredBytes = bytes.length;
@@ -127,19 +191,28 @@ export async function writeSnapshot(bytes: Buffer): Promise<void> {
  * from.
  *
  * A hosted store that cannot be reached is never fatal: the deployment starts
- * empty instead of not starting at all.
+ * empty instead of not starting at all. Such an instance never uploads,
+ * because its empty database would replace the workspace that is still stored.
  */
 export async function restoreSnapshotIfMissing(dbFile: string): Promise<boolean> {
   lastRestore = 'none';
+  lastRestoreTimings = emptyTimings();
+  uploadsAllowed = true;
   if (!isSyncEnabled || dbFile === ':memory:') return false;
   try {
     if (fs.existsSync(dbFile) && fs.statSync(dbFile).size > 0) return false;
     const snapshot = await withDeadline(
-      readSnapshot(),
+      readSnapshotWithTimings(lastRestoreTimings),
       RESTORE_TIMEOUT_MS,
       'the hosted store did not answer in time',
+      () => {
+        lastRestoreTimings.deadlineFired = true;
+      },
     );
-    if (!snapshot) return false;
+    if (!snapshot) {
+      // The store has nothing to lose: it holds no snapshot at all.
+      return false;
+    }
     if (!isSqliteFile(snapshot)) {
       lastRestore = 'ignored';
       // A snapshot that is not a database would keep the deployment from
@@ -147,19 +220,32 @@ export async function restoreSnapshotIfMissing(dbFile: string): Promise<boolean>
       log.warn('the stored snapshot is not a database and was ignored', { bytes: snapshot.length });
       return false;
     }
+    const writeStart = Date.now();
     fs.writeFileSync(dbFile, snapshot);
+    lastRestoreTimings.writeMs = Date.now() - writeStart;
     lastRestore = 'restored';
     log.info('database restored from the hosted snapshot', { bytes: snapshot.length });
     return true;
   } catch (error) {
-    log.warn('could not restore the database from the hosted snapshot', { err: String(error) });
+    const message = String(error);
+    const timedOut = lastRestoreTimings.deadlineFired;
+    lastRestore = timedOut ? 'timeout' : 'failed';
+    // The stored workspace is still there, and this instance holds an empty
+    // database. Uploading it would destroy the stored workspace, so this
+    // instance keeps its hands off the store.
+    uploadsAllowed = false;
+    log.warn('could not restore the database from the hosted snapshot', {
+      err: message,
+      timedOut,
+      timings: lastRestoreTimings,
+    });
     return false;
   }
 }
 
 /** Store the database again, a moment after the last write. */
 export function scheduleSnapshot(backup: () => Promise<Buffer>): void {
-  if (!isSyncEnabled) return;
+  if (!isSyncEnabled || !uploadsAllowed) return;
   pendingBackup = backup;
   if (flushTimer) return;
   flushTimer = setTimeout(() => {
@@ -176,7 +262,7 @@ export function scheduleSnapshot(backup: () => Promise<Buffer>): void {
  * upload never holds a request longer than the timeout.
  */
 export async function flushPendingSnapshot(timeoutMs: number = FLUSH_TIMEOUT_MS): Promise<boolean> {
-  if (!isSyncEnabled) return false;
+  if (!isSyncEnabled || !uploadsAllowed) return false;
   const deadline = Date.now() + timeoutMs;
   let stored = false;
   while (pendingBackup || inFlight) {
@@ -215,11 +301,23 @@ export async function flushPendingSnapshot(timeoutMs: number = FLUSH_TIMEOUT_MS)
  * Give up on a promise that takes too long.
  *
  * The request itself is not cancelled, it is only no longer waited for.
+ *
+ * The timer is deliberately not unref'd. An unref'd timer is skipped when the
+ * event loop has nothing else to do, and a deadline that can be skipped is
+ * not a deadline: the cold start would then wait for the store for as long as
+ * the store takes, which is exactly the state an application must never be in.
  */
-function withDeadline<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+function withDeadline<T>(
+  work: Promise<T>,
+  ms: number,
+  message: string,
+  onDeadline?: () => void,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), ms);
-    timer.unref?.();
+    const timer = setTimeout(() => {
+      onDeadline?.();
+      reject(new Error(message));
+    }, ms);
     work.then(
       (value) => {
         clearTimeout(timer);
@@ -260,6 +358,9 @@ export function persistenceStatus(): {
   token: 'absent' | 'empty' | 'present';
   databasePath: string;
   environment: string;
+  restore: RestoreState;
+  restoreTimings: RestoreTimings;
+  uploadsAllowed: boolean;
 } {
   return {
     enabled: isSyncEnabled,
@@ -272,6 +373,11 @@ export function persistenceStatus(): {
     databasePath: env.DATABASE_URL,
     // Which Vercel environment this function runs in.
     environment: process.env.VERCEL_ENV ?? 'absent',
+    // What happened to the stored database when this instance started.
+    restore: lastRestore,
+    restoreTimings: { ...lastRestoreTimings },
+    // False means this instance must not overwrite the stored database.
+    uploadsAllowed,
   };
 }
 
@@ -298,7 +404,6 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
     const timer = setTimeout(() => {
       reject(new Error('the snapshot upload took longer than ' + ms + 'ms'));
     }, ms);
-    timer.unref?.();
     work.then(
       (value) => {
         clearTimeout(timer);

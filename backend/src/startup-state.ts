@@ -13,6 +13,10 @@ export const startup = {
   error: null as string | null,
   /** How long the application took to load, in milliseconds. */
   loadedInMs: 0,
+  /** Which module the entrypoint loaded the application from. */
+  module: null as string | null,
+  /** When the application started loading, in milliseconds since the epoch. */
+  startedAt: 0,
   /** How long each part of the start-up took, in milliseconds. */
   timings: {
     restoreMs: 0,

@@ -37,6 +37,12 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     service: 'opengtm',
     ready: startup.ready,
     time: new Date().toISOString(),
+    // Which commit this function runs. The frontend that proxies to it can be
+    // on a different commit, so the backend reports its own.
+    commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
+    // Which file the entrypoint loaded, and when this instance started.
+    module: startup.module,
+    startedAt: startup.startedAt ? new Date(startup.startedAt).toISOString() : null,
     // How long the start-up took, and where that time went.
     boot: { ...startup.timings, totalMs: startup.loadedInMs },
     // Whether the database survives a cold start, and when it was last stored.

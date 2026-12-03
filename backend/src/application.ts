@@ -26,6 +26,10 @@ export type RequestHandler = (request: IncomingMessage, response: ServerResponse
  */
 export async function startApplication(server: Server): Promise<RequestHandler> {
   const startedAt = Date.now();
+  startup.startedAt = startedAt;
+  // Which file the entrypoint loaded the application from: the deployment can
+  // build the service in two ways, and they can run different code.
+  startup.module = process.env.OPENGTM_MODULE_SOURCE ?? null;
 
   // A cold start begins with an empty database file, so the copy in the hosted
   // store is put back before the database module opens it. This happens here,
