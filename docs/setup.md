@@ -127,11 +127,16 @@ Rules and gotchas:
   Regenerate a lockfile with `npm install --package-lock-only --workspaces=false --include=dev` in
   the service directory whenever one of its dependencies changes, and keep the root lockfile in
   sync.
-- **A startup failure is reported, not hidden.** The entrypoint starts the server in the same
-  tick as the import - Vercel's Fastify runtime grabs the HTTP server while the module is still
-  being evaluated, so there is no async gap. A failure while starting it (a native module that
-  did not build, a migration that cannot be applied) comes back as HTTP 503 with the reason,
-  instead of a generic `FUNCTION_INVOCATION_FAILED`.
+- **The server starts listening before the application is loaded.** Vercel's runtime grabs the
+  server it finds listening and waits at most **one second** for it. Importing the whole
+  application (routes, database, integrations - about a thousand modules) takes longer than
+  that, so the entrypoint listens first, loads the application in the background, and a request
+  that arrives in the meantime waits for it. Loading the application before listening is what
+  made every request fail with `FUNCTION_INVOCATION_FAILED`: the runtime gave up before the
+  server existed. Keep the entrypoint (`backend/src/index.ts`) free of application imports.
+- **A startup failure is reported, not hidden.** A failure while starting the application (a
+  native module that did not build, a migration that cannot be applied) comes back as HTTP 503
+  with the reason, instead of a generic `FUNCTION_INVOCATION_FAILED`.
 - **Never set `BACKEND_URL` yourself.** A manually set environment variable wins over the binding
   and the proxy would call the wrong host. Use `API_PROXY_TARGET` for local development.
 - **The database is ephemeral.** A function can only write to `/tmp`, and that directory does not

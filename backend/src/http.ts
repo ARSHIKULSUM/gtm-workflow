@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import { registerRoutes } from './api/routes.js';
+import { APP_OPTIONS } from './app-options.js';
 import { env } from './config/env.js';
 import { runMigrations } from './database/migrate.js';
 import { startWorker } from './workers/worker.js';
@@ -15,15 +16,13 @@ const log = logger.child('http');
  * (app / index / server): the file Vercel loads has to be the one that imports
  * "fastify", so the shared setup lives here and src/index.ts imports it.
  */
-export const APP_OPTIONS = { logger: false as const, bodyLimit: 5 * 1024 * 1024 };
+export { APP_OPTIONS };
 
 /**
  * Attach CORS, error handling and every API route to an existing instance.
  *
- * Everything in here is synchronous on purpose. Vercel's Fastify runtime
- * grabs the HTTP server while the entrypoint module is still being evaluated,
- * so the server has to be started in the same tick as the import - there is no
- * async gap in which the runtime could time out looking for the server.
+ * Everything in here is synchronous on purpose: the routes have to exist before
+ * the instance is readied, and the instance is readied in the background.
  */
 export function configureApp(app: FastifyInstance): void {
   app.register(cors, { origin: true });
@@ -57,24 +56,22 @@ export function configureApp(app: FastifyInstance): void {
 }
 
 /**
- * Start the API: apply the migrations, build the app and listen.
+ * Apply the pending migrations.
  *
- * The Fastify constructor is passed in because the entrypoint imports it, so
- * a failure to load it can be reported instead of being fatal.
+ * This runs before the routes are served, so a request never hits a table that
+ * does not exist yet.
  */
-export function startServer(Fastify: typeof import('fastify').default): void {
+export function prepareDatabase(): void {
   const migrations = runMigrations();
   log.info('database ready', { applied: migrations.applied.length, skipped: migrations.skipped.length });
+}
 
-  const app = Fastify(APP_OPTIONS);
-  configureApp(app);
-
+/**
+ * Start the background worker, when the deployment runs it.
+ *
+ * A serverless function is not a long-lived process, so the worker stays off
+ * there and the work is done through the explicit /run endpoints.
+ */
+export function startBackgroundWorker(): void {
   if (env.WORKER_ENABLED) startWorker();
-
-  void app
-    .listen({ port: env.PORT, host: env.HOST })
-    .then(() => log.info('OpenGTM API listening', { url: 'http://' + env.HOST + ':' + env.PORT }))
-    .catch((error: unknown) => {
-      log.error('listen failed', { err: error instanceof Error ? error.message : String(error) });
-    });
 }

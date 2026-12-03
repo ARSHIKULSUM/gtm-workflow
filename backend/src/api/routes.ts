@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { and, eq, ne } from 'drizzle-orm';
 import { db, schema } from '../database/client.js';
 import { providerStatus, env } from '../config/env.js';
+import { startup } from '../startup-state.js';
 import { createIcp, deleteIcp, getIcp, listIcps, updateIcp, type IcpInput } from '../modules/icp/icp.service.js';
 import { listFieldEvidence, recordFieldEvidence } from '../modules/verification/field-store.js';
 import { getOverview } from '../modules/dashboard/dashboard.js';
@@ -30,7 +31,12 @@ import { approveDraft, exportApprovedDrafts, getDraft, listDrafts, rejectDraft, 
 import { generateDraft } from '../modules/outreach/generator.js';
 
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/api/health', async () => ({ status: 'ok', service: 'opengtm', time: new Date().toISOString() }));
+  app.get('/api/health', async () => ({
+    status: 'ok',
+    service: 'opengtm',
+    ready: startup.ready,
+    time: new Date().toISOString(),
+  }));
 
   app.get('/api/providers/status', async () => ({
     providers: providerStatus,

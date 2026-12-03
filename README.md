@@ -158,10 +158,13 @@ handler (`frontend/app/api/[...path]/route.ts`) and not a rewrite in `next.confi
 the bound variable when a request arrives, forwards `/api/*` to the backend, and the browser only
 ever talks to one origin.
 
-The entrypoint starts the server while the module is being imported, so a failure while
-starting it - a native module that did not build, a migration that cannot be applied - is
-reported by the API itself (HTTP 503 with the reason) instead of an opaque
-`FUNCTION_INVOCATION_FAILED`.
+The entrypoint starts listening **before** the application is loaded. Vercel's runtime grabs the
+server it finds listening and waits at most one second for it, while loading the whole
+application (routes, database, integrations) takes longer than that - so the server starts
+first and the application is loaded in the background. A request that arrives in the meantime
+waits for the application instead of reaching an empty server, and a failure while starting it -
+a native module that did not build, a migration that cannot be applied - is reported by the API
+itself (HTTP 503 with the reason) instead of an opaque `FUNCTION_INVOCATION_FAILED`.
 
 Do **not** set `BACKEND_URL` in the project environment variables: a manually set value wins over
 the binding and the proxy would call the wrong host. Use `API_PROXY_TARGET` for local development.
