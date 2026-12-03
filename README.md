@@ -135,12 +135,12 @@ root is the whole configuration:
 | Service | Root | Public | What it serves |
 |---|---|---|---|
 | `frontend` | `frontend/` | yes - every path (`/(.*)`) | the Next.js dashboard, plus the `/api/*` proxy to the backend |
-| `backend` | repository root (`.`) | no - internal only | the Fastify API |
+| `backend` | `backend/` | no - internal only | the Fastify API |
 
-The backend service is rooted at the repository root on purpose. The workspace dependencies are
-installed in the repository's `node_modules`, and a function bundle only contains files from
-inside the service root - with `root: "backend"` the bundle had no `fastify` in it and the
-function died with `Cannot find package 'fastify'` on every request.
+The backend service installs its own dependencies inside `backend/` (from
+`backend/package-lock.json`), because a function bundle only contains files from inside the
+service root: with the dependencies in the repository's `node_modules` the bundle had no
+`fastify` in it and the function died with `Cannot find package 'fastify'` on every request.
 
 The frontend calls the backend over a **service binding**, declared on the calling service:
 
@@ -155,6 +155,11 @@ function only** - never during a build and never in middleware. That is why the 
 handler (`frontend/app/api/[...path]/route.ts`) and not a rewrite in `next.config.mjs`: it reads
 the bound variable when a request arrives, forwards `/api/*` to the backend, and the browser only
 ever talks to one origin.
+
+The entrypoint loads the application at runtime, so a failure while starting it - a dependency
+that is missing from the bundle, a native module that did not build, a migration that cannot be
+applied - is reported by the API itself (HTTP 503 with the reason) instead of an opaque
+`FUNCTION_INVOCATION_FAILED`.
 
 Do **not** set `BACKEND_URL` in the project environment variables: a manually set value wins over
 the binding and the proxy would call the wrong host. Use `API_PROXY_TARGET` for local development.

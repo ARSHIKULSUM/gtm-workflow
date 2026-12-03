@@ -104,7 +104,7 @@ root is the whole configuration:
 | Service | Root | Public | Purpose |
 |---|---|---|---|
 | `frontend` | `frontend/` | yes - every path (`/(.*)`) | Next.js dashboard; proxies `/api/*` to the backend |
-| `backend` | repository root (`.`) | no - internal only | Fastify API |
+| `backend` | `backend/` | no - internal only | Fastify API |
 
 The frontend declares a **service binding** to the backend:
 
@@ -118,10 +118,17 @@ available during a build and never in middleware, which is why the proxy is a ro
 
 Rules and gotchas:
 
-- **The backend service is rooted at the repository root.** The workspace dependencies live in the
-  repository's `node_modules`, and a function bundle only contains files from inside the service
-  root. Rooting the service at `backend/` produced a bundle without `fastify`, and the function
-  failed on every request with `Cannot find package 'fastify'`.
+- **The backend service installs its own dependencies.** A function bundle only contains files from
+  inside the service root, so the backend service installs into `backend/node_modules` from
+  `backend/package-lock.json` instead of using the workspace `node_modules` of the repository
+  root. With the dependencies in the repository root the bundle had no `fastify`, and the
+  function failed on every request with `Cannot find package 'fastify'`.
+  Regenerate the lockfile with `npm install --package-lock-only --workspaces=false` in
+  `backend/` whenever a backend dependency changes, and keep the root lockfile in sync.
+- **A startup failure is reported, not hidden.** The entrypoint loads the application at
+  runtime, so a failure while starting it (a dependency missing from the bundle, a native
+  module that did not build, a migration that cannot be applied) comes back as HTTP 503 with
+  the reason, instead of a generic `FUNCTION_INVOCATION_FAILED`.
 - **Never set `BACKEND_URL` yourself.** A manually set environment variable wins over the binding
   and the proxy would call the wrong host. Use `API_PROXY_TARGET` for local development.
 - **The database is ephemeral.** A function can only write to `/tmp`, and that directory does not
