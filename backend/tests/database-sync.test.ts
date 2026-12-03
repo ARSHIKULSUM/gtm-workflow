@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { execute } = vi.hoisted(() => ({ execute: vi.fn() }));
@@ -12,6 +13,17 @@ vi.mock('@libsql/client/http', () => ({
 
 function tempFile(name: string): string {
   return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'opengtm-sync-')), name);
+}
+
+/** A real SQLite database file, the way the hosted store holds it. */
+function sqliteBytes(): Buffer {
+  const file = tempFile('source.db');
+  const database = new Database(file);
+  database.exec('CREATE TABLE example (id TEXT PRIMARY KEY)');
+  database.close();
+  const bytes = fs.readFileSync(file);
+  fs.rmSync(file, { force: true });
+  return bytes;
 }
 
 describe('the hosted database snapshot', () => {
@@ -45,9 +57,10 @@ describe('the hosted database snapshot', () => {
 
   it('puts the stored database back when the file is missing', async () => {
     vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
+    const snapshot = sqliteBytes();
     execute.mockImplementation(async (statement: unknown) => {
       const sql = typeof statement === 'string' ? statement : (statement as { sql: string }).sql;
-      if (sql.startsWith('SELECT')) return { rows: [{ snapshot: new Uint8Array([1, 2, 3]) }] };
+      if (sql.startsWith('SELECT')) return { rows: [{ snapshot }] };
       return { rows: [] };
     });
 
@@ -56,14 +69,14 @@ describe('the hosted database snapshot', () => {
     const restored = await restoreSnapshotIfMissing(file);
 
     expect(restored).toBe(true);
-    expect(fs.readFileSync(file)).toEqual(Buffer.from([1, 2, 3]));
+    expect(fs.readFileSync(file)).toEqual(snapshot);
   });
 
   it('keeps a database file that already has content', async () => {
     vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
     execute.mockImplementation(async (statement: unknown) => {
       const sql = typeof statement === 'string' ? statement : (statement as { sql: string }).sql;
-      if (sql.startsWith('SELECT')) return { rows: [{ snapshot: new Uint8Array([9, 9, 9]) }] };
+      if (sql.startsWith('SELECT')) return { rows: [{ snapshot: sqliteBytes() }] };
       return { rows: [] };
     });
 
@@ -73,6 +86,22 @@ describe('the hosted database snapshot', () => {
 
     expect(await restoreSnapshotIfMissing(file)).toBe(false);
     expect(fs.readFileSync(file, 'utf8')).toBe('already here');
+  });
+
+  it('ignores a stored snapshot that is not a database', async () => {
+    vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
+    execute.mockImplementation(async (statement: unknown) => {
+      const sql = typeof statement === 'string' ? statement : (statement as { sql: string }).sql;
+      if (sql.startsWith('SELECT')) return { rows: [{ snapshot: new Uint8Array([1, 2, 3]) }] };
+      return { rows: [] };
+    });
+
+    const { restoreSnapshotIfMissing } = await import('../src/database/persistence.js');
+    const file = tempFile('opengtm.db');
+
+    // A file that cannot be opened would keep the deployment from starting.
+    expect(await restoreSnapshotIfMissing(file)).toBe(false);
+    expect(fs.existsSync(file)).toBe(false);
   });
 
   it('starts empty when the hosted store cannot be reached', async () => {
@@ -88,11 +117,7 @@ describe('the hosted database snapshot', () => {
 
   it('uploads the database after a write', async () => {
     vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
-    execute.mockImplementation(async (statement: unknown) => {
-      const sql = typeof statement === 'string' ? statement : (statement as { sql: string }).sql;
-      if (sql.startsWith('SELECT')) return { rows: [] };
-      return { rows: [] };
-    });
+    execute.mockImplementation(async () => ({ rows: [] }));
 
     const { flushPendingSnapshot, persistenceStatus, scheduleSnapshot } = await import(
       '../src/database/persistence.js'

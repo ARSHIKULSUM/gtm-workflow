@@ -21,6 +21,9 @@ export const isSyncEnabled = Boolean(env.DATABASE_SYNC_URL);
 const SNAPSHOT_TABLE = 'db_snapshot';
 const SNAPSHOT_NAME = 'main';
 
+/** The first bytes of every SQLite database file. */
+const SQLITE_MAGIC = Buffer.concat([Buffer.from('SQLite format 3', 'binary'), Buffer.from([0])]);
+
 /** The upload waits a moment, so a burst of writes costs one upload. */
 const FLUSH_DEBOUNCE_MS = 1_000;
 /** A request never waits longer than this for the upload. */
@@ -116,6 +119,12 @@ export async function restoreSnapshotIfMissing(dbFile: string): Promise<boolean>
     if (fs.existsSync(dbFile) && fs.statSync(dbFile).size > 0) return false;
     const snapshot = await readSnapshot();
     if (!snapshot) return false;
+    if (!isSqliteFile(snapshot)) {
+      // A snapshot that is not a database would keep the deployment from
+      // starting at all, so it is ignored and replaced by the next one.
+      log.warn('the stored snapshot is not a database and was ignored', { bytes: snapshot.length });
+      return false;
+    }
     fs.writeFileSync(dbFile, snapshot);
     log.info('database restored from the hosted snapshot', { bytes: snapshot.length });
     return true;
@@ -177,6 +186,11 @@ export async function flushPendingSnapshot(timeoutMs: number = FLUSH_TIMEOUT_MS)
     }
   }
   return stored;
+}
+
+/** Whether the given bytes are a SQLite database file. */
+function isSqliteFile(bytes: Buffer): boolean {
+  return bytes.length >= SQLITE_MAGIC.length && bytes.subarray(0, SQLITE_MAGIC.length).equals(SQLITE_MAGIC);
 }
 
 /** What the deployment knows about the hosted store. */
