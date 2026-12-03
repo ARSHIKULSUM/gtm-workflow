@@ -3,12 +3,14 @@
  *
  * The entrypoint starts the HTTP server first and loads the application in the
  * background, so there is a short window in which a request arrives before the
- * application is ready. The API reads this state to answer that window with a
- * clear answer instead of an empty 404.
+ * application is ready. The API and the entrypoint both read this state, so
+ * that window is answered with a clear message instead of an empty 404.
  */
 export const startup = {
   /** True once the application is loaded and serving requests. */
   ready: false,
   /** The reason the application could not start, when it could not. */
   error: null as string | null,
+  /** How long the application took to load, in milliseconds. */
+  loadedInMs: 0,
 };
