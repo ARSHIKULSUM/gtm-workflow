@@ -177,6 +177,11 @@ Rules and gotchas:
   the store is visible without reading the logs.
   Note that the snapshot is a copy of the whole database: two function instances writing at the same
   time keep the last upload, not both writes.
+- **A variable that is saved but not seen.** A variable reaches a function when a new instance of it
+  starts, so a warm instance keeps the environment it was started with. The backend reports what it
+  actually received in `GET /api/health`: `persistence.url` and `persistence.token` are `absent`,
+  `empty` or `present`. A variable whose value was never filled in is not injected at all, and a
+  name that is off by a character is simply a different variable.
 - **The background worker is off.** `WORKER_ENABLED` defaults to `false` on Vercel, because a
   function is not a long-lived process. Run work through the explicit endpoints
   (`POST /api/discovery/companies/run`, `POST /api/research/run`,
