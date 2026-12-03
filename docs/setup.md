@@ -118,17 +118,20 @@ available during a build and never in middleware, which is why the proxy is a ro
 
 Rules and gotchas:
 
-- **The backend service installs its own dependencies.** A function bundle only contains files from
-  inside the service root, so the backend service installs into `backend/node_modules` from
-  `backend/package-lock.json` instead of using the workspace `node_modules` of the repository
-  root. With the dependencies in the repository root the bundle had no `fastify`, and the
-  function failed on every request with `Cannot find package 'fastify'`.
-  Regenerate the lockfile with `npm install --package-lock-only --workspaces=false` in
-  `backend/` whenever a backend dependency changes, and keep the root lockfile in sync.
-- **A startup failure is reported, not hidden.** The entrypoint loads the application at
-  runtime, so a failure while starting it (a dependency missing from the bundle, a native
-  module that did not build, a migration that cannot be applied) comes back as HTTP 503 with
-  the reason, instead of a generic `FUNCTION_INVOCATION_FAILED`.
+- **Each service installs its own dependencies.** A function bundle only contains files from
+  inside the service root, so the backend installs into `backend/node_modules` from
+  `backend/package-lock.json` and the frontend installs into `frontend/node_modules` from
+  `frontend/package-lock.json`. Neither service uses the workspace `node_modules` of the
+  repository root. With the dependencies in the repository root the bundle had no `fastify`, and
+  the function failed on every request with `Cannot find package 'fastify'`.
+  Regenerate a lockfile with `npm install --package-lock-only --workspaces=false --include=dev` in
+  the service directory whenever one of its dependencies changes, and keep the root lockfile in
+  sync.
+- **A startup failure is reported, not hidden.** The entrypoint starts the server in the same
+  tick as the import - Vercel's Fastify runtime grabs the HTTP server while the module is still
+  being evaluated, so there is no async gap. A failure while starting it (a native module that
+  did not build, a migration that cannot be applied) comes back as HTTP 503 with the reason,
+  instead of a generic `FUNCTION_INVOCATION_FAILED`.
 - **Never set `BACKEND_URL` yourself.** A manually set environment variable wins over the binding
   and the proxy would call the wrong host. Use `API_PROXY_TARGET` for local development.
 - **The database is ephemeral.** A function can only write to `/tmp`, and that directory does not
@@ -139,8 +142,10 @@ Rules and gotchas:
   function is not a long-lived process. Run work through the explicit endpoints
   (`POST /api/discovery/companies/run`, `POST /api/research/run`,
   `POST /api/research/:contactId/run`) or add a Vercel cron later.
-- **Migrations travel with the bundle.** The SQL files stay in `database/migrations/`; the backend
-  build copies them to `dist/database/migrations` so a function bundle can trace them.
+- **Migrations travel with the bundle.** The SQL files live in `backend/database/migrations/`,
+  inside the service root, and the bundler traces them in place. The backend build also verifies
+  that the migrations and the compiled entrypoint are present, so a broken bundle fails the build
+  with a message instead of failing every request at runtime.
 - **Native modules.** `better-sqlite3` is compiled by the Node builder of Vercel. Verify it on the
   first deployment - the local `npm run smoke` only proves the local build.
 

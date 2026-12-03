@@ -34,9 +34,10 @@ Fastify REST API (backend/src/api/routes.ts)
 
 ## Database
 
-SQLite with Drizzle ORM. Migrations are plain SQL files in `database/migrations/` and are applied
-by `npm run db:migrate` (tracked in the `_migrations` table, re-runnable at start-up). The backend
-build copies them to `dist/database/migrations`, so a serverless bundle can trace them at runtime.
+SQLite with Drizzle ORM. Migrations are plain SQL files in `backend/database/migrations/` and are
+applied by `npm run db:migrate` (tracked in the `_migrations` table, re-runnable at start-up).
+They sit inside the backend service root, so a serverless bundle traces them in place - no copy
+step is needed, and nothing outside the service root has to exist at build time.
 
 | Table | Purpose |
 |---|---|

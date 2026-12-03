@@ -19,9 +19,14 @@ export const APP_OPTIONS = { logger: false as const, bodyLimit: 5 * 1024 * 1024 
 
 /**
  * Attach CORS, error handling and every API route to an existing instance.
+ *
+ * Everything in here is synchronous on purpose. Vercel's Fastify runtime
+ * grabs the HTTP server while the entrypoint module is still being evaluated,
+ * so the server has to be started in the same tick as the import - there is no
+ * async gap in which the runtime could time out looking for the server.
  */
-export async function configureApp(app: FastifyInstance): Promise<void> {
-  await app.register(cors, { origin: true });
+export function configureApp(app: FastifyInstance): void {
+  app.register(cors, { origin: true });
 
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
     const status = error.statusCode ?? 500;
@@ -41,24 +46,35 @@ export async function configureApp(app: FastifyInstance): Promise<void> {
     reply.status(404).send({ error: 'Not found: ' + request.url });
   });
 
-  await registerRoutes(app);
+  // registerRoutes only awaits inside request handlers, so the routes are
+  // registered synchronously. The promise is still guarded so a rejection can
+  // never become an unhandled rejection.
+  void registerRoutes(app).catch((error: unknown) => {
+    log.error('route registration failed', {
+      err: error instanceof Error ? error.message : String(error),
+    });
+  });
 }
 
 /**
  * Start the API: apply the migrations, build the app and listen.
  *
- * The Fastify constructor is passed in because the entrypoint loads it at
- * runtime, so a failure to load it can be reported instead of being fatal.
+ * The Fastify constructor is passed in because the entrypoint imports it, so
+ * a failure to load it can be reported instead of being fatal.
  */
-export async function startServer(Fastify: typeof import('fastify').default): Promise<void> {
+export function startServer(Fastify: typeof import('fastify').default): void {
   const migrations = runMigrations();
   log.info('database ready', { applied: migrations.applied.length, skipped: migrations.skipped.length });
 
   const app = Fastify(APP_OPTIONS);
-  await configureApp(app);
+  configureApp(app);
 
   if (env.WORKER_ENABLED) startWorker();
 
-  await app.listen({ port: env.PORT, host: env.HOST });
-  log.info('OpenGTM API listening', { url: 'http://' + env.HOST + ':' + env.PORT });
+  void app
+    .listen({ port: env.PORT, host: env.HOST })
+    .then(() => log.info('OpenGTM API listening', { url: 'http://' + env.HOST + ':' + env.PORT }))
+    .catch((error: unknown) => {
+      log.error('listen failed', { err: error instanceof Error ? error.message : String(error) });
+    });
 }

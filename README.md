@@ -137,10 +137,12 @@ root is the whole configuration:
 | `frontend` | `frontend/` | yes - every path (`/(.*)`) | the Next.js dashboard, plus the `/api/*` proxy to the backend |
 | `backend` | `backend/` | no - internal only | the Fastify API |
 
-The backend service installs its own dependencies inside `backend/` (from
-`backend/package-lock.json`), because a function bundle only contains files from inside the
+Each service installs its own dependencies inside its own root (`backend/package-lock.json` and
+`frontend/package-lock.json`), because a function bundle only contains files from inside the
 service root: with the dependencies in the repository's `node_modules` the bundle had no
 `fastify` in it and the function died with `Cannot find package 'fastify'` on every request.
+Neither service sets `outputDirectory` - the framework preset owns the function output, and
+overriding it replaces the bundled function files with a plain directory.
 
 The frontend calls the backend over a **service binding**, declared on the calling service:
 
@@ -156,9 +158,9 @@ handler (`frontend/app/api/[...path]/route.ts`) and not a rewrite in `next.confi
 the bound variable when a request arrives, forwards `/api/*` to the backend, and the browser only
 ever talks to one origin.
 
-The entrypoint loads the application at runtime, so a failure while starting it - a dependency
-that is missing from the bundle, a native module that did not build, a migration that cannot be
-applied - is reported by the API itself (HTTP 503 with the reason) instead of an opaque
+The entrypoint starts the server while the module is being imported, so a failure while
+starting it - a native module that did not build, a migration that cannot be applied - is
+reported by the API itself (HTTP 503 with the reason) instead of an opaque
 `FUNCTION_INVOCATION_FAILED`.
 
 Do **not** set `BACKEND_URL` in the project environment variables: a manually set value wins over
@@ -262,11 +264,11 @@ opengtm/
       integrations/   wikidata, wikipedia, apollo, hunter, minimax, website, tech, dns,
                       apify (optional), research (website, tavily, exa, firecrawl)
       workers/        job queue, workflows A-E, worker loop
-      database/       Drizzle schema, client, migrations
-    tests/            Vitest suite (115 tests)
+      database/       Drizzle schema and client
+    database/         SQL migrations applied by the backend
+    tests/            Vitest suite (139 tests)
     scripts/          demo-part1.ts, demo-part2.ts, demo-loom.ts - end-to-end runs against live sources
   frontend/           Next.js 15 + React 19 + Tailwind dashboard
-  database/           SQL migrations applied by the backend
   vercel.json         Multi-service Vercel project: frontend (public) + backend (internal)
   workflows/          Workflow definitions for n8n or the built-in worker
   docs/               Architecture, setup, integrations, error handling
