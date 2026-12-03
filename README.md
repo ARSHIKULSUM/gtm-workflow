@@ -144,6 +144,10 @@ service root: with the dependencies in the repository's `node_modules` the bundl
 Neither service sets `outputDirectory` - the framework preset owns the function output, and
 overriding it replaces the bundled function files with a plain directory.
 
+The backend service runs on the plain Node.js runtime with an explicit `entrypoint`
+(`backend/src/index.ts`). The Fastify framework preset brings its own runtime wrapper, and that
+wrapper is what kept failing to invoke the function; the application is Fastify either way.
+
 The frontend calls the backend over a **service binding**, declared on the calling service:
 
 ```json
