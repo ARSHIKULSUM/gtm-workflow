@@ -184,8 +184,9 @@ Two Vercel-specific behaviours are handled in the code:
 - **Database**: the filesystem of a function is read-only except `/tmp`, and that directory does
   not survive a cold start, so `DATABASE_URL` defaults to `/tmp/opengtm.db` on Vercel. To keep the
   data between cold starts, set `DATABASE_SYNC_URL` and `DATABASE_AUTH_TOKEN` in the project
-  environment to a hosted libSQL database (Turso): the backend stores a snapshot there after every
-  write and puts it back when the function starts - see
+  environment to a hosted libSQL database (Turso): the backend stores a packed snapshot there after
+  every write and puts it back when the function starts. A cold start that cannot reach the store
+  starts empty and never uploads, so it cannot replace the stored workspace - see
   [docs/setup.md](docs/setup.md#deploy-on-vercel).
 - **Background worker**: a function is not a long-lived process, so `WORKER_ENABLED` defaults to
   `false` on Vercel. Run work through the explicit `POST /api/discovery/companies/run`,

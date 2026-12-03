@@ -173,8 +173,19 @@ Rules and gotchas:
   puts it back when the function starts, so the data is there on the next cold start. The upload is
   awaited before a write is reported as done, and a hosted store that cannot be reached never stops
   the deployment: it starts empty and tries again on the next write.
-  `GET /api/health` reports `persistence.enabled` and `persistence.lastStoredAt`, so the state of
-  the store is visible without reading the logs.
+  The snapshot is packed before it is stored, because a database file is mostly empty pages and the
+  size of the payload is the size of the wait of every cold start. A snapshot that was stored before
+  packing was introduced is still read as it is.
+  A cold start only reads the store; it never writes to it. If the store cannot be reached within
+  eight seconds, the deployment starts empty and **never uploads**: an instance that holds an empty
+  database would otherwise replace the workspace that is still stored. The stored workspace is kept,
+  and the next cold start reads it again.
+  `GET /api/health` reports `persistence.enabled`, `persistence.lastStoredAt`,
+  `persistence.restore` (`restored`, `none`, `ignored`, `timeout` or `failed`),
+  `persistence.restoreTimings` (how long every step of the restore took) and
+  `persistence.uploadsAllowed`, so the state of the store is visible without reading the logs. It
+  also reports `commit`, `module` and `boot`, which tell which code the function runs and where its
+  start-up time went.
   Note that the snapshot is a copy of the whole database: two function instances writing at the same
   time keep the last upload, not both writes.
 - **A variable that is saved but not seen.** A variable reaches a function when a new instance of it
