@@ -20,18 +20,23 @@ export default function DashboardPage() {
   const [overview, setOverview] = useState<DashboardOverview | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [providers, setProviders] = useState<Record<string, boolean>>({});
+  const [hosted, setHosted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = async (): Promise<void> => {
     try {
-      const [o, j, p] = await Promise.all([
+      const [o, j, p, h] = await Promise.all([
         apiGet<DashboardOverview>('/api/dashboard/overview'),
         apiGet<{ jobs: Job[] }>('/api/jobs?limit=8'),
         apiGet<{ providers: Record<string, boolean> }>('/api/providers/status'),
+        // A missing health endpoint must not break the page.
+        apiGet<{ persistence?: { enabled?: boolean } }>('/api/health').catch(() => ({ persistence: { enabled: false } })),
       ]);
       setOverview(o);
       setJobs(j.jobs);
       setProviders(p.providers);
+      // Whether the database lives in the hosted store or only on this machine.
+      setHosted(Boolean(h.persistence?.enabled));
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -67,22 +72,32 @@ export default function DashboardPage() {
       <div>
         <h1 className="text-xl font-semibold text-ink-900">Lead intelligence overview</h1>
         <p className="mt-1 text-sm text-ink-500">
-          Discovery, multi-source enrichment, verification and ICP qualification results stored locally in SQLite.
+          Discovery, multi-source enrichment, verification and ICP qualification results stored in the workspace database.
         </p>
       </div>
 
       {empty ? (
         <div className="card border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <p className="font-medium">This workspace has an empty database.</p>
-          <p className="mt-1 text-amber-800">
-            The SQLite file is not part of the repository, so a fresh clone starts with nothing in it. Run the
-            demo once to fill the workspace with real accounts, sources, signals and an approved draft:
-          </p>
-          <pre className="mt-2 overflow-x-auto rounded bg-amber-100 px-3 py-2 text-xs text-amber-900">npm run demo:loom -w backend</pre>
-          <p className="mt-2 text-xs text-amber-700">
-            It takes about four minutes because it crawls public pages. To start from scratch instead, create an
-            ICP profile and press <span className="font-medium">Discover</span>.
-          </p>
+          <p className="font-medium">{hosted ? 'This workspace is empty.' : 'This workspace has an empty database.'}</p>
+          {hosted ? (
+            <p className="mt-1 text-amber-800">
+              Nothing has been created yet. The database is kept in the hosted store, so everything you add from
+              here on is still there after a restart. Create an ICP profile and press{' '}
+              <span className="font-medium">Discover</span> to start.
+            </p>
+          ) : (
+            <>
+              <p className="mt-1 text-amber-800">
+                The SQLite file is not part of the repository, so a fresh clone starts with nothing in it. Run the
+                demo once to fill the workspace with real accounts, sources, signals and an approved draft:
+              </p>
+              <pre className="mt-2 overflow-x-auto rounded bg-amber-100 px-3 py-2 text-xs text-amber-900">npm run demo:loom -w backend</pre>
+              <p className="mt-2 text-xs text-amber-700">
+                It takes about four minutes because it crawls public pages. To start from scratch instead, create an
+                ICP profile and press <span className="font-medium">Discover</span>.
+              </p>
+            </>
+          )}
         </div>
       ) : null}
 
