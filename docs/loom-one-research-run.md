@@ -46,6 +46,10 @@ demo once before you record so the pages are already populated.
 
 Neither is required. Record what you actually have.
 
+**No API key is required.** The demo state was built with the free providers
+only: the company website, Wikipedia and Wikidata. A paid provider that was
+called without a valid key answered 401 and the demo carried on without it.
+
 ---
 
 ## The recording: seven scenes
@@ -72,6 +76,21 @@ Chief Revenue Officer at Customer.io. Open him.
 If you want the score on screen, open **Qualification** first and show the
 reasoning lines: industry match, company size match, geography match. Each one
 names where the fact came from.
+
+Then open the contact's enrichment and show two fields:
+
+| field | value | how it was found | confidence |
+|---|---|---|---|
+| name | John Schoenstein | `company_website`, https://customer.io/about | 98, verified |
+| title | Chief Revenue Officer | `company_website`, https://customer.io/about | 98, verified |
+| email | john.schoenstein@customer.io | pattern inference | 30, **predicted** |
+
+> "His name and title were read off the company's own About page. The email
+> address is a pattern guess and the system says so: predicted, confidence 30,
+> mailbox never checked. It does not pass that off as verified."
+
+That one screen is the whole point of the system. It is the difference between
+a pipeline a recruiter can trust and one they have to check every line of.
 
 ### 3. The run (0:50)
 
@@ -219,6 +238,7 @@ Produced on real public data, no LinkedIn login:
 | scores | relevance 65, recency 25, evidence 65, confidence 55, priority 53 |
 | analysis | `no_model` without a MiniMax key; the deterministic interpretation is written either way |
 | draft | subject *Expanding the revenue team at Customer.io*, quality control 100/100 with ten checks passing, approved by a human |
+| contact facts | name and title observed on https://customer.io/about (confidence 98), email predicted from a pattern (confidence 30, never verified) |
 
 ## What to do if something is not on screen
 
