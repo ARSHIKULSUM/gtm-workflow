@@ -37,6 +37,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     service: 'opengtm',
     ready: startup.ready,
     time: new Date().toISOString(),
+    // How long the start-up took, and where that time went.
+    boot: { ...startup.timings, totalMs: startup.loadedInMs },
     // Whether the database survives a cold start, and when it was last stored.
     persistence: persistenceStatus(),
   }));

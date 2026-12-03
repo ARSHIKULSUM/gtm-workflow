@@ -144,6 +144,22 @@ describe('the hosted database snapshot', () => {
     expect(restoreState()).toBe('ignored');
   });
 
+  it('gives up on a store that does not answer', async () => {
+    vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
+    // A store that never answers must not keep the deployment from starting.
+    execute.mockImplementation(() => new Promise(() => {}));
+
+    vi.useFakeTimers();
+    try {
+      const { restoreSnapshotIfMissing } = await import('../src/database/persistence.js');
+      const promise = restoreSnapshotIfMissing(tempFile('opengtm.db'));
+      await vi.advanceTimersByTimeAsync(9_000);
+      await expect(promise).resolves.toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('uploads the database after a write', async () => {
     vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
     execute.mockImplementation(async () => ({ rows: [] }));

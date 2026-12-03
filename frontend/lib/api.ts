@@ -1,10 +1,28 @@
+/**
+ * How long a request waits for an API that is still starting.
+ *
+ * A cold start restores the database from the hosted store before the
+ * application answers, and the entrypoint says so with a 503 and "still
+ * starting". Waiting for it here keeps every page from showing an error for
+ * something that is only a moment of starting up.
+ */
+const STARTING_TIMEOUT_MS = 90_000;
+const STARTING_RETRY_MS = 2_000;
+
 export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetch(path, { cache: 'no-store' });
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error(detail || ('Request failed: ' + path));
+  const deadline = Date.now() + STARTING_TIMEOUT_MS;
+  for (;;) {
+    const res = await fetch(path, { cache: 'no-store' });
+    const text = await res.text();
+    if (res.ok) {
+      return (text ? JSON.parse(text) : {}) as T;
+    }
+    if (res.status === 503 && text.includes('still starting') && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, STARTING_RETRY_MS));
+      continue;
+    }
+    throw new Error(text || ('Request failed: ' + path));
   }
-  return (await res.json()) as T;
 }
 
 export async function apiSend<T>(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown): Promise<T> {

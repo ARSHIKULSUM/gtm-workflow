@@ -13,4 +13,10 @@ export const startup = {
   error: null as string | null,
   /** How long the application took to load, in milliseconds. */
   loadedInMs: 0,
+  /** How long each part of the start-up took, in milliseconds. */
+  timings: {
+    restoreMs: 0,
+    importMs: 0,
+    readyMs: 0,
+  },
 };

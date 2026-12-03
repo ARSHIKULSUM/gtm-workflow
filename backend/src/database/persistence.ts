@@ -28,6 +28,13 @@ const SQLITE_MAGIC = Buffer.concat([Buffer.from('SQLite format 3', 'binary'), Bu
 const FLUSH_DEBOUNCE_MS = 1_000;
 /** A request never waits longer than this for the upload. */
 const FLUSH_TIMEOUT_MS = 6_000;
+/**
+ * How long a cold start may wait for the hosted store.
+ *
+ * The deployment must not depend on a host it cannot reach: an address that
+ * does not answer would otherwise keep the application from starting at all.
+ */
+const RESTORE_TIMEOUT_MS = 8_000;
 
 let client: Client | null = null;
 let tableReady = false;
@@ -127,7 +134,11 @@ export async function restoreSnapshotIfMissing(dbFile: string): Promise<boolean>
   if (!isSyncEnabled || dbFile === ':memory:') return false;
   try {
     if (fs.existsSync(dbFile) && fs.statSync(dbFile).size > 0) return false;
-    const snapshot = await readSnapshot();
+    const snapshot = await withDeadline(
+      readSnapshot(),
+      RESTORE_TIMEOUT_MS,
+      'the hosted store did not answer in time',
+    );
     if (!snapshot) return false;
     if (!isSqliteFile(snapshot)) {
       lastRestore = 'ignored';
@@ -198,6 +209,28 @@ export async function flushPendingSnapshot(timeoutMs: number = FLUSH_TIMEOUT_MS)
     }
   }
   return stored;
+}
+
+/**
+ * Give up on a promise that takes too long.
+ *
+ * The request itself is not cancelled, it is only no longer waited for.
+ */
+function withDeadline<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    timer.unref?.();
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 /** Whether the given bytes are a SQLite database file. */

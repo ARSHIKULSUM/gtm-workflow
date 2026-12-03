@@ -25,6 +25,8 @@ export type RequestHandler = (request: IncomingMessage, response: ServerResponse
  * answers the requests.
  */
 export async function startApplication(server: Server): Promise<RequestHandler> {
+  const startedAt = Date.now();
+
   // A cold start begins with an empty database file, so the copy in the hosted
   // store is put back before the database module opens it. This happens here,
   // before anything imports the database.
@@ -32,13 +34,17 @@ export async function startApplication(server: Server): Promise<RequestHandler> 
   // It is an await inside a function on purpose: the node builder compiles
   // the service with the CommonJS output format, and a top level await is not
   // allowed there.
+  const restoreStart = Date.now();
   await restoreSnapshotIfMissing(dbFile);
+  startup.timings.restoreMs = Date.now() - restoreStart;
 
   // "fastify" is imported here, on purpose: the application is not part of
   // the module graph of the entrypoint, so the server is already listening
   // while this import is still running.
+  const importStart = Date.now();
   const [{ default: Fastify }, { APP_OPTIONS }, { configureApp, prepareDatabase, startBackgroundWorker }] =
     await Promise.all([import('fastify'), import('./app-options.js'), import('./http.js')]);
+  startup.timings.importMs = Date.now() - importStart;
 
   let handler: RequestHandler = function (_request, response) {
     response.writeHead(503, { 'content-type': 'application/json' });
@@ -55,12 +61,15 @@ export async function startApplication(server: Server): Promise<RequestHandler> 
     },
   });
 
+  const readyStart = Date.now();
   prepareDatabase();
   configureApp(app);
   await app.ready();
+  startup.timings.readyMs = Date.now() - readyStart;
   startBackgroundWorker();
 
   startup.ready = true;
+  startup.loadedInMs = Date.now() - startedAt;
 
   return handler;
 }
