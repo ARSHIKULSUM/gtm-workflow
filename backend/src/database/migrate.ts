@@ -16,7 +16,10 @@ const log = logger.child('migrate');
  */
 export function resolveMigrationsDir(): string {
   const candidates = [
+    // From the source tree (src/database) and from the compiled output
+    // (dist/src/database) - the two depths the file can sit at.
     fileURLToPath(new URL('../../database/migrations/', import.meta.url)),
+    fileURLToPath(new URL('../../../database/migrations/', import.meta.url)),
     path.join(backendRoot, 'database', 'migrations'),
     path.join(repoRoot, 'backend', 'database', 'migrations'),
     path.join(process.cwd(), 'database', 'migrations'),

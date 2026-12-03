@@ -162,7 +162,8 @@ handler (`frontend/app/api/[...path]/route.ts`) and not a rewrite in `next.confi
 the bound variable when a request arrives, forwards `/api/*` to the backend, and the browser only
 ever talks to one origin.
 
-The entrypoint starts listening **before** the application is loaded, and imports nothing but
+The entrypoint is `backend/index.ts` - at the root of the service, so the function's handler is
+`index.js`. It starts listening **before** the application is loaded, and imports nothing but
 `node:http` itself. Vercel's runtime grabs the server it finds listening and waits at most one
 second for it, while loading the whole application (routes, database, integrations - about a
 thousand modules) takes longer than that - so the server starts first and the application is

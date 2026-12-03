@@ -30,13 +30,13 @@ number_of() {
 
 free_port() {
   # A stale API from an earlier run would answer the checks with an old build.
-  pkill -f '[t]sx src/index.ts' > /dev/null 2>&1
+  pkill -f '[t]sx index.ts' > /dev/null 2>&1
   sleep 1
 }
 
 start_api() {
   free_port
-  npx tsx src/index.ts > /tmp/opengtm-api.log 2>&1 &
+  npx tsx index.ts > /tmp/opengtm-api.log 2>&1 &
   echo $! > /tmp/opengtm-api.pid
   for _ in $(seq 1 60); do
     sleep 0.5

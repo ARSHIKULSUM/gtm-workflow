@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch index.ts",
     "start": "node dist/index.js",
     "build": "echo '[backend] compiling' && node scripts/clean.mjs && tsc -p tsconfig.json && node scripts/check-build.mjs && echo '[backend] build ok'",
     "typecheck": "tsc -p tsconfig.json --noEmit",
