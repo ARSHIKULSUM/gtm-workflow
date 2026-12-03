@@ -24,6 +24,12 @@
   },
   "rewrites": [
     {
+      "source": "/__backend/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
       "source": "/(.*)",
       "destination": {
         "service": "frontend"
