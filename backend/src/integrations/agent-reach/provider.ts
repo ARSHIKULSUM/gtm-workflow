@@ -157,10 +157,32 @@ export function enabledAgentReachChannels(): string[] {
     .filter((value) => value && value in PLANS);
 }
 
-/** The first value that is present, from a list of field names. */
+/**
+ * The raw upstream row of an item.
+ *
+ * The tool maps every item onto the same few fields and keeps the upstream
+ * row under `raw`. Fields that the mapping does not carry, such as the
+ * company of a job posting, are only there.
+ */
+function rawRow(record: Record<string, unknown>): Record<string, unknown> {
+  const raw = record.raw;
+  return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+}
+
+/**
+ * The first value that is present, from a list of field names.
+ *
+ * The item itself is asked first, then the raw row it keeps.
+ */
 function pick(record: Record<string, unknown>, fields: string[]): string | null {
   for (const field of fields) {
     const value = record[field];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  }
+  const raw = rawRow(record);
+  for (const field of fields) {
+    const value = raw[field];
     if (typeof value === 'string' && value.trim()) return value.trim();
     if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   }
@@ -224,12 +246,16 @@ function belongsToCompany(
   titleOnly: boolean = false,
 ): boolean {
   const company = pick(record, COMPANY_FIELDS);
-  if (company) return companyMatches(company, target.companyName);
   const title = pick(record, JOB_TITLE_FIELDS) ?? '';
-  // A source that names no company is only kept when its title names the
-  // company, because a public search returns postings of many companies
-  // and the body of a posting may mention the searched name in passing.
-  if (titleOnly) return mentionsCompany(title, target.companyName);
+  // A public search returns postings of many companies, and the body of a
+  // posting may mention the searched name in passing. Such a posting is
+  // only kept when its title names the company, and a company that is
+  // reported must not contradict the title.
+  if (titleOnly) {
+    if (!mentionsCompany(title, target.companyName)) return false;
+    return company ? companyMatches(company, target.companyName) : true;
+  }
+  if (company) return companyMatches(company, target.companyName);
   const haystack = title + ' ' + (pick(record, TEXT_FIELDS) ?? '');
   return mentionsCompany(haystack, target.companyName);
 }

@@ -110,7 +110,31 @@ describe('the Agent Reach provider', () => {
     expect(source!.isPersonLevel).toBe(false);
   });
 
-  it('drops a job posting that belongs to another company', async () => {
+  it('keeps a posting whose company and date sit in the raw row', async () => {
+    const { agentReachPlan, toSource } = await import('../src/integrations/agent-reach/provider.js');
+    const plan = agentReachPlan('linkedin')!;
+
+    // The session route maps a posting onto the same few fields and keeps
+    // the upstream row under raw: the company and the date are only there.
+    const source = toSource(
+      {
+        title: 'Head of Sales',
+        url: 'https://www.linkedin.com/jobs/view/77',
+        author: null,
+        published_at: null,
+        text: null,
+        raw: { title: 'Head of Sales', company: 'Example Software', listed: '2026-11-01' },
+      },
+      plan,
+      TARGET,
+    );
+
+    expect(source).not.toBeNull();
+    // The company in the raw row is the company that was searched.
+    expect(source!.publishedAt).toBe('2026-11-01T00:00:00.000Z');
+  });
+
+  it('drops a posting that belongs to another company', async () => {
     const { agentReachPlan, toSource } = await import('../src/integrations/agent-reach/provider.js');
     const plan = agentReachPlan('linkedin')!;
 
