@@ -87,6 +87,16 @@ async function proxy(request: NextRequest): Promise<Response> {
   });
 
   const nullBody = upstream.status === 204 || upstream.status === 205 || upstream.status === 304;
+
+  // Operational headers: which commit is running, and where the backend URL
+  // came from. They make a deployed version identifiable from the outside,
+  // without a dashboard login.
+  responseHeaders.set('x-opengtm-commit', process.env.VERCEL_GIT_COMMIT_SHA ?? 'local');
+  responseHeaders.set(
+    'x-opengtm-backend-source',
+    process.env.BACKEND_URL ? 'binding' : process.env.API_PROXY_TARGET ? 'local' : 'none',
+  );
+
   return new Response(nullBody ? null : await upstream.arrayBuffer(), {
     status: upstream.status,
     statusText: upstream.statusText,
