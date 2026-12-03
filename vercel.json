@@ -3,7 +3,7 @@
   "services": {
     "backend": {
       "root": "backend",
-      "framework": "fastify",
+      "framework": "node",
       "installCommand": "PUPPETEER_SKIP_DOWNLOAD=true PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true npm ci --include=dev --workspaces=false",
       "buildCommand": "npm run build"
     },
