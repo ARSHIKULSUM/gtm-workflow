@@ -133,10 +133,12 @@ Rules and gotchas:
   that, so the entrypoint listens first, loads the application in the background, and a request
   that arrives in the meantime waits for it. Loading the application before listening is what
   made every request fail with `FUNCTION_INVOCATION_FAILED`: the runtime gave up before the
-  server existed. Keep the entrypoint (`backend/src/index.ts`) free of application imports.
+  server existed. Keep the entrypoint (`backend/index.cjs`) free of application imports.
 - **A startup failure is reported, not hidden.** A failure while starting the application (a
   native module that did not build, a migration that cannot be applied) comes back as HTTP 503
-  with the reason, instead of a generic `FUNCTION_INVOCATION_FAILED`.
+  with the reason, instead of a generic `FUNCTION_INVOCATION_FAILED`. The entrypoint also keeps
+  the process alive when something throws outside the request handler, because a dead process is
+  what turns every request into an unexplained `FUNCTION_INVOCATION_FAILED`.
 - **Never set `BACKEND_URL` yourself.** A manually set environment variable wins over the binding
   and the proxy would call the wrong host. Use `API_PROXY_TARGET` for local development.
 - **The database is ephemeral.** A function can only write to `/tmp`, and that directory does not
@@ -148,9 +150,10 @@ Rules and gotchas:
   (`POST /api/discovery/companies/run`, `POST /api/research/run`,
   `POST /api/research/:contactId/run`) or add a Vercel cron later.
 - **Migrations travel with the bundle.** The SQL files live in `backend/database/migrations/`,
-  inside the service root, and the bundler traces them in place. The backend build also verifies
-  that the migrations and the compiled entrypoint are present, so a broken bundle fails the build
-  with a message instead of failing every request at runtime.
+  inside the service root, and the service includes them with
+  `"functions": { "**": { "includeFiles": "database/migrations/**" } }`. The backend build also
+  verifies that the migrations, the entrypoint and the compiled application are present, so a
+  broken bundle fails the build with a message instead of failing every request at runtime.
 - **Native modules.** `better-sqlite3` is compiled by the Node builder of Vercel. Verify it on the
   first deployment - the local `npm run smoke` only proves the local build.
 

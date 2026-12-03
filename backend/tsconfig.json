@@ -13,14 +13,13 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "outDir": "dist",
-    "rootDir": ".",
+    "rootDir": "src",
     "types": [
       "node"
     ],
     "sourceMap": true
   },
   "include": [
-    "index.ts",
     "src/**/*.ts"
   ],
   "exclude": [

@@ -7,9 +7,10 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "tsx watch index.ts",
-    "start": "node dist/index.js",
+    "dev": "tsx watch index.cjs",
+    "start": "node index.cjs",
     "build": "echo '[backend] compiling' && node scripts/clean.mjs && tsc -p tsconfig.json && node scripts/check-build.mjs && echo '[backend] build ok'",
+    "vercel-build": "npm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "db:migrate": "tsx src/database/migrate-cli.ts",
     "db:reset": "tsx src/database/migrate-cli.ts --reset",

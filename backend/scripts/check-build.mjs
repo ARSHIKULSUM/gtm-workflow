@@ -7,13 +7,15 @@ import { fileURLToPath } from 'node:url';
  * self-contained.
  *
  * A serverless bundle can only contain files that live inside the service
- * root, so the SQL migrations and the compiled entrypoint have to be there
- * before the function is created. Checking this at build time turns a runtime
- * "FUNCTION_INVOCATION_FAILED" into a build error that names the problem.
+ * root, so the SQL migrations, the entrypoint and the compiled server have to
+ * be there before the function is created. Checking this at build time turns a
+ * runtime "FUNCTION_INVOCATION_FAILED" into a build error that names the
+ * problem.
  */
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const migrationsDir = path.join(backendRoot, 'database', 'migrations');
-const entrypoint = path.join(backendRoot, 'dist', 'index.js');
+const entrypoint = path.join(backendRoot, 'index.cjs');
+const compiledServer = path.join(backendRoot, 'dist', 'application.js');
 
 const problems = [];
 
@@ -25,7 +27,11 @@ if (!fs.existsSync(migrationsDir)) {
 }
 
 if (!fs.existsSync(entrypoint)) {
-  problems.push('missing compiled entrypoint: ' + entrypoint);
+  problems.push('missing entrypoint: ' + entrypoint);
+}
+
+if (!fs.existsSync(compiledServer)) {
+  problems.push('missing compiled server: ' + compiledServer);
 }
 
 if (problems.length > 0) {
@@ -34,4 +40,4 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-console.log('[backend] build check passed (migrations + entrypoint present)');
+console.log('[backend] build check passed (entrypoint + migrations + compiled server present)');

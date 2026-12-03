@@ -1,0 +1,129 @@
+'use strict';
+
+const { createServer } = require('node:http');
+
+/**
+ * The entrypoint of the backend service.
+ *
+ * It is CommonJS on purpose. The runtime may load the handler with require()
+ * or with import(), and a .cjs file is CommonJS in every case, while a .js
+ * file depends on the "type" field of the nearest package.json.
+ *
+ * Two rules shape this file:
+ *
+ * - The server has to listen before anything else happens. The runtime grabs
+ *   the HTTP server it finds listening and waits at most one second for it.
+ *   Importing the whole application takes longer than that, which is what
+ *   made every request fail with FUNCTION_INVOCATION_FAILED.
+ * - Nothing here may throw. A dead process answers every request with
+ *   FUNCTION_INVOCATION_FAILED and no explanation, so failures are logged
+ *   and the server keeps answering with a readable error.
+ *
+ * The application itself is loaded in the background from one of two places:
+ * the TypeScript compiled in place next to the sources, or the output of the
+ * build command. Which one exists depends on how the platform built the
+ * service, so both are tried and the reason for every attempt is reported.
+ */
+const port = Number(process.env.PORT) || (process.env.VERCEL ? 3000 : 4000);
+const host = process.env.HOST || '0.0.0.0';
+
+let applicationHandler = null;
+let startupError = null;
+let loadedFrom = null;
+const attempts = [];
+
+function message(error) {
+  if (!error) return 'unknown error';
+  if (typeof error === 'string') return error;
+  return error.message ? error.message : String(error);
+}
+
+function log(level, msg, meta) {
+  const line = JSON.stringify(Object.assign({ ts: new Date().toISOString(), level, scope: 'opengtm:server', msg }, meta || {}));
+  if (level === 'error') console.error(line);
+  else console.log(line);
+}
+
+function sendJson(response, status, payload) {
+  try {
+    response.writeHead(status, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(payload));
+  } catch (error) {
+    // The connection is already gone, there is nothing left to send.
+  }
+}
+
+const server = createServer(function (request, response) {
+  try {
+    if (applicationHandler) {
+      applicationHandler(request, response);
+      return;
+    }
+    sendJson(response, startupError ? 500 : 503, {
+      error: startupError ? 'The OpenGTM API could not start' : 'The OpenGTM API is still starting',
+      detail: startupError || undefined,
+      startup: { loadedFrom: loadedFrom, attempts: attempts },
+    });
+  } catch (error) {
+    sendJson(response, 500, { error: 'The request could not be handled', detail: message(error) });
+  }
+});
+
+process.on('unhandledRejection', function (reason) {
+  log('error', 'unhandled rejection', { err: message(reason) });
+});
+process.on('uncaughtException', function (error) {
+  log('error', 'uncaught exception', { err: message(error) });
+});
+server.on('error', function (error) {
+  log('error', 'server error', { err: error.message });
+});
+
+// Start listening immediately: this is what the runtime captures.
+server.listen(port, host);
+log('info', 'OpenGTM API listening', { port: port, host: host });
+
+function startOf(module) {
+  const candidates = [
+    module && module.startApplication,
+    module && module.default && module.default.startApplication,
+    module && typeof module.default === 'function' ? module.default : null,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'function') return candidate;
+  }
+  return null;
+}
+
+(async function () {
+  // The specifiers are written out one by one on purpose: a bundler can only
+  // follow an import with a literal path.
+  try {
+    const module = await import('./src/application.js');
+    const start = startOf(module);
+    if (!start) throw new Error('the module does not export startApplication');
+    applicationHandler = await start(server);
+    loadedFrom = './src/application.js';
+    log('info', 'OpenGTM API ready', { loadedFrom: loadedFrom });
+    return;
+  } catch (error) {
+    attempts.push({ candidate: './src/application.js', error: message(error) });
+    log('error', 'application module failed', { candidate: './src/application.js', err: message(error) });
+  }
+
+  try {
+    const module = await import('./dist/application.js');
+    const start = startOf(module);
+    if (!start) throw new Error('the module does not export startApplication');
+    applicationHandler = await start(server);
+    loadedFrom = './dist/application.js';
+    log('info', 'OpenGTM API ready', { loadedFrom: loadedFrom });
+    return;
+  } catch (error) {
+    attempts.push({ candidate: './dist/application.js', error: message(error) });
+    log('error', 'application module failed', { candidate: './dist/application.js', err: message(error) });
+  }
+
+  startupError = 'no application module could be loaded: ' + JSON.stringify(attempts);
+  log('error', 'the OpenGTM API could not start', { attempts: attempts });
+})();

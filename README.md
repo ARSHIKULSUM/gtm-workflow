@@ -145,7 +145,7 @@ Neither service sets `outputDirectory` - the framework preset owns the function 
 overriding it replaces the bundled function files with a plain directory.
 
 The backend service runs on the plain Node.js runtime with an explicit `entrypoint`
-(`backend/src/index.ts`). The Fastify framework preset brings its own runtime wrapper, and that
+(`backend/index.cjs`). The Fastify framework preset brings its own runtime wrapper, and that
 wrapper is what kept failing to invoke the function; the application is Fastify either way.
 
 The frontend calls the backend over a **service binding**, declared on the calling service:
@@ -162,9 +162,10 @@ handler (`frontend/app/api/[...path]/route.ts`) and not a rewrite in `next.confi
 the bound variable when a request arrives, forwards `/api/*` to the backend, and the browser only
 ever talks to one origin.
 
-The entrypoint is `backend/index.ts` - at the root of the service, so the function's handler is
-`index.js`. It starts listening **before** the application is loaded, and imports nothing but
-`node:http` itself. Vercel's runtime grabs the server it finds listening and waits at most one
+The entrypoint is `backend/index.cjs` - at the root of the service, so the function's handler is
+`index.cjs`. It is CommonJS, because the runtime may load the handler with `require()` or with
+`import()` and a `.cjs` file is CommonJS in both cases. It starts listening **before** the
+application is loaded, and imports nothing but `node:http` itself. Vercel's runtime grabs the server it finds listening and waits at most one
 second for it, while loading the whole application (routes, database, integrations - about a
 thousand modules) takes longer than that - so the server starts first and the application is
 loaded in the background. A request that arrives in the meantime waits for the application
