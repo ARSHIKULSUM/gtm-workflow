@@ -1,5 +1,7 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { startup } from './startup-state.js';
+import { dbFile } from './database/db-path.js';
+import { restoreSnapshotIfMissing } from './database/persistence.js';
 
 /**
  * The application.
@@ -23,6 +25,15 @@ export type RequestHandler = (request: IncomingMessage, response: ServerResponse
  * answers the requests.
  */
 export async function startApplication(server: Server): Promise<RequestHandler> {
+  // A cold start begins with an empty database file, so the copy in the hosted
+  // store is put back before the database module opens it. This happens here,
+  // before anything imports the database.
+  //
+  // It is an await inside a function on purpose: the node builder compiles
+  // the service with the CommonJS output format, and a top level await is not
+  // allowed there.
+  await restoreSnapshotIfMissing(dbFile);
+
   // "fastify" is imported here, on purpose: the application is not part of
   // the module graph of the entrypoint, so the server is already listening
   // while this import is still running.

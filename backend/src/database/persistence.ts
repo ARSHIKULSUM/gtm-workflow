@@ -38,6 +38,10 @@ let queue: Promise<void> = Promise.resolve();
 let lastStoredAt: string | null = null;
 let lastStoredBytes = 0;
 
+/** What happened to the stored snapshot the last time the application started. */
+type RestoreState = 'none' | 'restored' | 'ignored';
+let lastRestore: RestoreState = 'none';
+
 /**
  * The address of the hosted database.
  *
@@ -94,6 +98,11 @@ export async function readSnapshot(): Promise<Buffer | null> {
   return Buffer.from(row.snapshot);
 }
 
+/** What happened to the stored snapshot the last time the application started. */
+export function restoreState(): RestoreState {
+  return lastRestore;
+}
+
 /** Store the given bytes as the snapshot the next cold start restores. */
 export async function writeSnapshot(bytes: Buffer): Promise<void> {
   if (!isSyncEnabled) return;
@@ -114,18 +123,21 @@ export async function writeSnapshot(bytes: Buffer): Promise<void> {
  * empty instead of not starting at all.
  */
 export async function restoreSnapshotIfMissing(dbFile: string): Promise<boolean> {
+  lastRestore = 'none';
   if (!isSyncEnabled || dbFile === ':memory:') return false;
   try {
     if (fs.existsSync(dbFile) && fs.statSync(dbFile).size > 0) return false;
     const snapshot = await readSnapshot();
     if (!snapshot) return false;
     if (!isSqliteFile(snapshot)) {
+      lastRestore = 'ignored';
       // A snapshot that is not a database would keep the deployment from
       // starting at all, so it is ignored and replaced by the next one.
       log.warn('the stored snapshot is not a database and was ignored', { bytes: snapshot.length });
       return false;
     }
     fs.writeFileSync(dbFile, snapshot);
+    lastRestore = 'restored';
     log.info('database restored from the hosted snapshot', { bytes: snapshot.length });
     return true;
   } catch (error) {

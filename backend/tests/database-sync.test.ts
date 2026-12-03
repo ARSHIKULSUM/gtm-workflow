@@ -115,6 +115,35 @@ describe('the hosted database snapshot', () => {
     expect(fs.existsSync(file)).toBe(false);
   });
 
+  it('reports that a database was put back', async () => {
+    vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
+    const snapshot = sqliteBytes();
+    execute.mockImplementation(async (statement: unknown) => {
+      const sql = typeof statement === 'string' ? statement : (statement as { sql: string }).sql;
+      if (sql.startsWith('SELECT')) return { rows: [{ snapshot }] };
+      return { rows: [] };
+    });
+
+    const { restoreSnapshotIfMissing, restoreState } = await import('../src/database/persistence.js');
+    expect(restoreState()).toBe('none');
+
+    await restoreSnapshotIfMissing(tempFile('opengtm.db'));
+    expect(restoreState()).toBe('restored');
+  });
+
+  it('reports that a stored snapshot was ignored', async () => {
+    vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
+    execute.mockImplementation(async (statement: unknown) => {
+      const sql = typeof statement === 'string' ? statement : (statement as { sql: string }).sql;
+      if (sql.startsWith('SELECT')) return { rows: [{ snapshot: new Uint8Array([1, 2, 3]) }] };
+      return { rows: [] };
+    });
+
+    const { restoreSnapshotIfMissing, restoreState } = await import('../src/database/persistence.js');
+    await restoreSnapshotIfMissing(tempFile('opengtm.db'));
+    expect(restoreState()).toBe('ignored');
+  });
+
   it('uploads the database after a write', async () => {
     vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
     execute.mockImplementation(async () => ({ rows: [] }));

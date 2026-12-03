@@ -134,6 +134,12 @@ Rules and gotchas:
   that arrives in the meantime waits for it. Loading the application before listening is what
   made every request fail with `FUNCTION_INVOCATION_FAILED`: the runtime gave up before the
   server existed. Keep the entrypoint (`backend/index.cjs`) free of application imports.
+- **No top level await in the backend.** The node builder compiles the service with the
+  CommonJS output format, and a top level await cannot be compiled that way: the build fails with
+  "Top-level await is currently not supported with the 'cjs' output format". The build check
+  compiles every source and compiled file in that format, so the build stops with the same message
+  before the deployment does. The stored database is put back from
+  `startApplication()` in `backend/src/application.ts` for that reason.
 - **A startup failure is reported, not hidden.** A failure while starting the application (a
   native module that did not build, a migration that cannot be applied) comes back as HTTP 503
   with the reason, instead of a generic `FUNCTION_INVOCATION_FAILED`. The entrypoint also keeps

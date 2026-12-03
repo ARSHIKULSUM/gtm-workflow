@@ -34,10 +34,63 @@ if (!fs.existsSync(compiledServer)) {
   problems.push('missing compiled server: ' + compiledServer);
 }
 
+/** Every file of a directory that ends with the given suffix. */
+function filesWithSuffix(dir, suffix) {
+  if (!fs.existsSync(dir)) return [];
+  const found = [];
+  const walk = (current) => {
+    for (const name of fs.readdirSync(current)) {
+      const full = path.join(current, name);
+      if (fs.statSync(full).isDirectory()) walk(full);
+      else if (full.endsWith(suffix)) found.push(full);
+    }
+  };
+  walk(dir);
+  return found;
+}
+
+/**
+ * The node builder compiles the service with the CommonJS output format, and
+ * a top level await cannot be compiled that way. A top level await in the
+ * database module broke the deployment on Vercel with "Top-level await is
+ * currently not supported with the 'cjs' output format", and the build log
+ * only said which file was at fault. The files are compiled here, in the same
+ * output format, so the build stops with the same message before the
+ * deployment does.
+ */
+async function checkTopLevelAwait() {
+  let transform;
+  try {
+    ({ transform } = await import('esbuild'));
+  } catch {
+    problems.push('esbuild is not installed, so the top level await check could not run');
+    return;
+  }
+
+  const files = [
+    ...filesWithSuffix(path.join(backendRoot, 'src'), '.ts'),
+    ...filesWithSuffix(path.join(backendRoot, 'dist'), '.js'),
+  ];
+  for (const file of files) {
+    const source = fs.readFileSync(file, 'utf8');
+    try {
+      await transform(source, { loader: file.endsWith('.ts') ? 'ts' : 'js', format: 'cjs' });
+    } catch (error) {
+      const messages = Array.isArray(error?.errors) ? error.errors : [];
+      const topLevelAwait = messages.some((message) => String(message.text).includes('Top-level await'));
+      if (topLevelAwait) {
+        problems.push('top level await in ' + path.relative(backendRoot, file));
+      }
+    }
+  }
+}
+
+await checkTopLevelAwait();
+
 if (problems.length > 0) {
   console.error('[backend] build check failed:');
   for (const problem of problems) console.error('  - ' + problem);
   process.exit(1);
 }
 
-console.log('[backend] build check passed (entrypoint + migrations + compiled server present)');
+console.log('[backend] build check passed (entrypoint + migrations + compiled server present, no top level await)');

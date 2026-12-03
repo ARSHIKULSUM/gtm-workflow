@@ -164,7 +164,10 @@ ever talks to one origin.
 
 The entrypoint is `backend/index.cjs` - at the root of the service, so the function's handler is
 `index.cjs`. It is CommonJS, because the runtime may load the handler with `require()` or with
-`import()` and a `.cjs` file is CommonJS in both cases. It starts listening **before** the
+`import()` and a `.cjs` file is CommonJS in both cases. A CommonJS handler means the node builder
+compiles the service with the CommonJS output format, where a **top level await is not allowed** -
+the build check compiles every file in that format and fails the build when one uses it. It starts
+listening **before** the
 application is loaded, and imports nothing but `node:http` itself. Vercel's runtime grabs the server it finds listening and waits at most one
 second for it, while loading the whole application (routes, database, integrations - about a
 thousand modules) takes longer than that - so the server starts first and the application is
