@@ -2,11 +2,11 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
     "backend": {
-      "root": "backend",
+      "root": ".",
       "framework": "fastify",
-      "installCommand": "if [ -f ../package-lock.json ]; then (cd .. && npm ci --include=dev); else npm install --include=dev --no-audit --no-fund; fi",
-      "buildCommand": "npm run build",
-      "outputDirectory": "dist"
+      "installCommand": "npm ci --include=dev",
+      "buildCommand": "npm run build -w backend",
+      "outputDirectory": "backend/dist"
     },
     "frontend": {
       "root": "frontend",

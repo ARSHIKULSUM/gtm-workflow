@@ -135,7 +135,12 @@ root is the whole configuration:
 | Service | Root | Public | What it serves |
 |---|---|---|---|
 | `frontend` | `frontend/` | yes - every path (`/(.*)`) | the Next.js dashboard, plus the `/api/*` proxy to the backend |
-| `backend` | `backend/` | no - internal only | the Fastify API |
+| `backend` | repository root (`.`) | no - internal only | the Fastify API |
+
+The backend service is rooted at the repository root on purpose. The workspace dependencies are
+installed in the repository's `node_modules`, and a function bundle only contains files from
+inside the service root - with `root: "backend"` the bundle had no `fastify` in it and the
+function died with `Cannot find package 'fastify'` on every request.
 
 The frontend calls the backend over a **service binding**, declared on the calling service:
 

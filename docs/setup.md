@@ -104,7 +104,7 @@ root is the whole configuration:
 | Service | Root | Public | Purpose |
 |---|---|---|---|
 | `frontend` | `frontend/` | yes - every path (`/(.*)`) | Next.js dashboard; proxies `/api/*` to the backend |
-| `backend` | `backend/` | no - internal only | Fastify API |
+| `backend` | repository root (`.`) | no - internal only | Fastify API |
 
 The frontend declares a **service binding** to the backend:
 
@@ -118,6 +118,10 @@ available during a build and never in middleware, which is why the proxy is a ro
 
 Rules and gotchas:
 
+- **The backend service is rooted at the repository root.** The workspace dependencies live in the
+  repository's `node_modules`, and a function bundle only contains files from inside the service
+  root. Rooting the service at `backend/` produced a bundle without `fastify`, and the function
+  failed on every request with `Cannot find package 'fastify'`.
 - **Never set `BACKEND_URL` yourself.** A manually set environment variable wins over the binding
   and the proxy would call the wrong host. Use `API_PROXY_TARGET` for local development.
 - **The database is ephemeral.** A function can only write to `/tmp`, and that directory does not
