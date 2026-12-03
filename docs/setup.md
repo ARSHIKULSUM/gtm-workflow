@@ -150,11 +150,18 @@ Rules and gotchas:
 - **The database needs a hosted store to survive a cold start.** A function can only write to
   `/tmp`, and that directory does not survive a cold start, so `DATABASE_URL` defaults to
   `/tmp/opengtm.db` on Vercel. Without anything else, every cold start begins with an empty
-  database. To keep the data, create a hosted libSQL database (Turso) and set two variables in the
-  Vercel project environment:
+  database. To keep the data, install the Turso CLI, create a hosted libSQL database and set
+  two variables in the Vercel project environment:
   ```bash
+  # macOS
+  brew install tursodatabase/tap/turso
+  # or Linux and WSL
+  curl -sSfL https://get.tur.so/install.sh | bash
+
+  turso auth login                    # opens the browser once
   turso db create opengtm
-  turso db tokens create opengtm   # use this token as DATABASE_AUTH_TOKEN
+  turso db tokens create opengtm      # use this token as DATABASE_AUTH_TOKEN
+  turso db show opengtm               # prints the address of the database
   ```
   ```bash
   DATABASE_SYNC_URL=libsql://opengtm.turso.io
