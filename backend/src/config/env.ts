@@ -106,6 +106,25 @@ const schema = z.object({
   APIFY_RUN_TIMEOUT_MS: z.coerce.number().int().positive().default(300_000),
   APIFY_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(5_000),
 
+  // --- Agent Reach (OPTIONAL, a local tool that uses a browser session) --------
+  /**
+   * Agent Reach gives an agent access to what a plain request cannot reach:
+   * job postings, videos, posts behind a login. It is a command line tool
+   * that drives a real browser, so it cannot run inside a function. A small
+   * worker on the machine that holds the session bridges it.
+   */
+  AGENT_REACH_ENABLED: boolFlag(false),
+  /** The address of the worker, for example http://127.0.0.1:8787 */
+  AGENT_REACH_URL: optionalString,
+  /** The channels the provider may use. */
+  AGENT_REACH_CHANNELS: z.string().default('linkedin,youtube'),
+  /** How long one command may take. */
+  AGENT_REACH_TIMEOUT_MS: z.coerce.number().int().positive().default(45_000),
+  /** How many commands one research run may spend. */
+  AGENT_REACH_MAX_REQUESTS_PER_RUN: z.coerce.number().int().positive().default(6),
+  /** How many items one channel may return. */
+  AGENT_REACH_ITEMS_PER_CHANNEL: z.coerce.number().int().positive().default(5),
+
   GOOGLE_SHEETS_CLIENT_EMAIL: optionalString,
   GOOGLE_SHEETS_PRIVATE_KEY: optionalString,
 

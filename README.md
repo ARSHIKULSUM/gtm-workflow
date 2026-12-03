@@ -256,6 +256,21 @@ profiles).
 - A live run needs a real `APIFY_TOKEN`. The adapters are covered by unit tests against recorded
   Actor output fixtures and a local fake of the Apify REST API.
 
+### Agent Reach: a local bridge for what a request cannot reach
+
+[Agent Reach](https://github.com/Panniantong/Agent-Reach) is a command line tool with a real browser
+that reaches what a plain HTTP request cannot: job postings, videos, posts behind a login. It cannot
+run inside a function, so it runs on a machine you control and `backend/scripts/agent-reach-worker.mjs`
+bridges it to the backend over HTTP.
+
+- It is a research provider, so what it finds becomes evidence and the existing signal engine decides
+  what it means. Job postings become `hiring_expansion` signals, with the same rule the careers pages
+  already use.
+- It is off until `AGENT_REACH_ENABLED=true` and `AGENT_REACH_URL` point at the worker.
+- `AGENT_REACH_CHANNELS` picks the channels (default `linkedin,youtube`) and
+  `AGENT_REACH_MAX_REQUESTS_PER_RUN` caps how many commands one run may spend.
+- Every item keeps the source id `agent_reach`, and a posting that names another company is dropped.
+
 ---
 
 ## Documentation

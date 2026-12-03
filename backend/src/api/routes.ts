@@ -22,6 +22,7 @@ import { toSearchCriteria } from '../modules/icp/icp.service.js';
 import { createProduct, deleteProduct, getProduct, listProducts, updateProduct, type ProductInput } from '../modules/product/product.service.js';
 import { listSignalsForContact, latestReportForContact, listSourcesForReport, researchContact } from '../modules/research/agent.js';
 import { researchProviderStatus } from '../integrations/research/index.js';
+import { agentReachHealth, agentReachStatus } from '../integrations/agent-reach/index.js';
 import {
   contactsAwaitingResearch,
   outreachOverview,
@@ -47,6 +48,13 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     boot: { ...startup.timings, totalMs: startup.loadedInMs },
     // Whether the database survives a cold start, and when it was last stored.
     persistence: persistenceStatus(),
+  }));
+
+  app.get('/api/agent-reach/status', async () => ({
+    ...agentReachStatus(),
+    // The worker is asked how it is doing, so a missing worker is visible
+    // without reading the logs of the deployment.
+    worker: await agentReachHealth(),
   }));
 
   app.get('/api/providers/status', async () => ({

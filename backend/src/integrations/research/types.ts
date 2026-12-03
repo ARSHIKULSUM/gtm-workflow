@@ -37,6 +37,8 @@ export interface ResearchTarget {
   contactName: string | null;
   contactTitle: string | null;
   contactLocation: string | null;
+  /** Where the company is, when the workspace knows it. */
+  companyLocation?: string | null;
 }
 
 export interface ResearchOptions {

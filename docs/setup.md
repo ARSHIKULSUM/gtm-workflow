@@ -85,6 +85,59 @@ Rules that apply to both:
 - The remaining credit of the account is read from the Apify API and shown under
   **Settings -> Apify** together with the local ledger.
 
+### Optional: Agent Reach (a local bridge for what a request cannot reach)
+
+[Agent Reach](https://github.com/Panniantong/Agent-Reach) is a command line tool that gives an agent
+access to what a plain HTTP request cannot reach: job postings, videos, posts behind a login. It is
+neither a database nor an API: it drives a real browser and uses the sessions of the person who
+logged in.
+
+That is why it cannot run inside a Vercel function. It runs on a machine you control, and a small
+worker bridges it to the backend over HTTP:
+
+```bash
+# on the machine that holds the browser session
+git clone https://github.com/Panniantong/Agent-Reach.git
+cd Agent-Reach && agent-reach setup
+node /path/to/opengtm/backend/scripts/agent-reach-worker.mjs
+```
+
+The worker prints the address it listens on. Put these two variables in the environment of the
+backend:
+
+```bash
+AGENT_REACH_ENABLED=true
+AGENT_REACH_URL=http://<address of the worker>
+```
+
+What it is used for: it is a **research provider**, so what it finds becomes evidence and the
+existing signal engine decides what that evidence means. The channel `linkedin` turns job postings
+into `hiring_expansion` signals, with the same rule the careers pages already use: two revenue-facing
+roles at the company are the trigger.
+
+| Channel | What it collects | Source type |
+|---|---|---|
+| `linkedin` | job postings of the company | `job` |
+| `boss` | job postings from a job board that needs a session | `job` |
+| `youtube` | videos and talks, such as a founder on a podcast | `web` |
+| `reddit` | posts that mention the company | `web` |
+| `twitter` | posts that mention the company | `web` |
+| `xiaohongshu` | notes that mention the company | `web` |
+| `github` | repositories of the company | `web` |
+
+Rules that apply:
+
+- It is **off by default**: it only runs when `AGENT_REACH_ENABLED=true` and `AGENT_REACH_URL` is set.
+- `AGENT_REACH_CHANNELS` (default `linkedin,youtube`) says which channels may be used. A channel this
+  build does not know is reported under `unknownChannels`, not silently ignored.
+- `AGENT_REACH_MAX_REQUESTS_PER_RUN` (default 6) caps how many commands one research run may spend,
+  because every command touches a platform that can rate-limit or block.
+- Every item keeps the source id `agent_reach`, so the evidence trail shows where a signal came from.
+- A job posting that names another company is dropped: it would become a false hiring signal.
+- The worker runs **one command at a time**, because the browser behind Agent Reach is shared, and it
+  binds to the loopback address unless `AGENT_REACH_WORKER_ALLOW_REMOTE=true`.
+- `GET /api/agent-reach/status` shows the channels, the limits and whether the worker answers.
+
 ## Run
 
 ```bash

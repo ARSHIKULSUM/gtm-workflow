@@ -33,27 +33,9 @@ function extraSectionCount(): number {
   return Math.max(0, linkedinProfileFields().length);
 }
 
-const COMPANY_STOP_WORDS = new Set([
-  'inc', 'inc.', 'llc', 'ltd', 'ltd.', 'limited', 'corp', 'corp.', 'corporation', 'gmbh',
-  'ag', 'sa', 'sas', 'bv', 'plc', 'co', 'co.', 'company', 'group', 'holdings', 'technologies',
-]);
-
-function companyTokens(value: string): string[] {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((token) => token.length > 1 && !COMPANY_STOP_WORDS.has(token));
-}
-
-/** True when a LinkedIn profile plausibly belongs to the company we searched. */
-export function companyMatches(currentCompany: string | null | undefined, expected: string): boolean {
-  if (!currentCompany) return true;
-  const actual = companyTokens(currentCompany);
-  const target = companyTokens(expected);
-  if (!actual.length || !target.length) return true;
-  return actual.some((token) => target.includes(token));
-}
+// The comparison lives in a shared helper, because every provider that
+// reports a company name has to make it the same way.
+export { companyMatches } from '../../utils/company.js';
 
 export interface LinkedinCompanyPlan {
   input: LinkedInActorInput;

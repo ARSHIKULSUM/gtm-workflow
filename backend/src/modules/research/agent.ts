@@ -124,6 +124,8 @@ export async function researchContact(options: {
       contactName: contact.fullName,
       contactTitle: contact.jobTitle,
       contactLocation: contact.location,
+      // Where the company is, which is not the same as where the contact is.
+      companyLocation: company.headquarters ?? company.city ?? company.country ?? null,
     };
 
     const maxItems = env.RESEARCH_MAX_ITEMS;

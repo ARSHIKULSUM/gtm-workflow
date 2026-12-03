@@ -4,6 +4,7 @@ import { WebsiteResearchProvider } from './website.js';
 import { TavilyResearchProvider } from './tavily.js';
 import { ExaResearchProvider } from './exa.js';
 import { FirecrawlResearchProvider } from './firecrawl.js';
+import { AgentReachResearchProvider } from '../agent-reach/provider.js';
 import type { ResearchProvider } from './types.js';
 
 export * from './types.js';
@@ -23,6 +24,9 @@ export function researchProviders(): ResearchProvider[] {
   if (env.TAVILY_API_KEY) providers.push(new TavilyResearchProvider());
   if (env.EXA_API_KEY) providers.push(new ExaResearchProvider());
   if (env.FIRECRAWL_API_KEY) providers.push(new FirecrawlResearchProvider());
+  // Agent Reach is always in the list and decides for itself: it is off until
+  // the operator turns it on, because it uses a browser session of a person.
+  providers.push(new AgentReachResearchProvider());
   return providers;
 }
 
