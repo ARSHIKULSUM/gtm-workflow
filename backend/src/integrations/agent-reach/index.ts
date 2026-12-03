@@ -12,6 +12,8 @@ export interface AgentReachStatus {
   configured: boolean;
   /** The address of the worker, without its value. */
   url: 'absent' | 'empty' | 'present';
+  /** The token of the worker, without its value. */
+  token: 'absent' | 'empty' | 'present';
   channels: AgentReachChannelStatus[];
   /** The channels the operator turned on. */
   enabledChannels: string[];
@@ -51,6 +53,12 @@ export function agentReachStatus(): AgentReachStatus {
   return {
     configured: isAgentReachEnabled(),
     url: agentReachUrl() ? 'present' : process.env.AGENT_REACH_URL === undefined ? 'absent' : 'empty',
+    token:
+      (env.AGENT_REACH_TOKEN ?? '').trim() === ''
+        ? process.env.AGENT_REACH_TOKEN === undefined
+          ? 'absent'
+          : 'empty'
+        : 'present',
     channels,
     enabledChannels: enabled,
     unknownChannels: requested.filter((id) => !enabled.includes(id)),

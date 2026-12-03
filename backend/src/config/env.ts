@@ -116,6 +116,11 @@ const schema = z.object({
   AGENT_REACH_ENABLED: boolFlag(false),
   /** The address of the worker, for example http://127.0.0.1:8787 */
   AGENT_REACH_URL: optionalString,
+  /**
+   * The token of the worker. The worker stands in for a logged in session,
+   * so it refuses every request without this token.
+   */
+  AGENT_REACH_TOKEN: optionalString,
   /** The channels the provider may use. */
   AGENT_REACH_CHANNELS: z.string().default('linkedin,youtube'),
   /** How long one command may take. */

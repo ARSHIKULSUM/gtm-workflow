@@ -258,6 +258,7 @@ describe('the Agent Reach worker', () => {
         AGENT_REACH_BIN: binary,
         AGENT_REACH_WORKER_HOST: '127.0.0.1',
         AGENT_REACH_WORKER_PORT: '0',
+        AGENT_REACH_WORKER_TOKEN: 'test-token',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -278,7 +279,7 @@ describe('the Agent Reach worker', () => {
 
     const res = await fetch(url + '/reach', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', authorization: 'Bearer test-token' },
       body: JSON.stringify({ channel: 'linkedin', action: 'jobs', args: ['Example Software'] }),
     });
     const payload = (await res.json()) as { ok: boolean; items: { title: string }[] };
@@ -286,5 +287,40 @@ describe('the Agent Reach worker', () => {
     expect(res.status).toBe(200);
     expect(payload.ok).toBe(true);
     expect(payload.items[0]!.title).toBe('Head of Sales');
+  }, 30000);
+
+  it('refuses a request without the token', async () => {
+    worker = spawn(process.execPath, [WORKER], {
+      env: {
+        ...process.env,
+        AGENT_REACH_BIN: binary,
+        AGENT_REACH_WORKER_HOST: '127.0.0.1',
+        AGENT_REACH_WORKER_PORT: '0',
+        AGENT_REACH_WORKER_TOKEN: 'test-token',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const url = await new Promise<string>((resolve, reject) => {
+      let output = '';
+      const timer = setTimeout(() => reject(new Error('the worker did not start: ' + output)), 15000);
+      worker!.stdout!.on('data', (chunk) => {
+        output += String(chunk);
+        const match = output.match(/listening on (http:\/\/[^\s]+)/);
+        if (match) {
+          clearTimeout(timer);
+          resolve(match[1]!);
+        }
+      });
+      worker!.on('error', reject);
+    });
+
+    // The worker stands in for a logged in session, so it is not an open door.
+    const res = await fetch(url + '/reach', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ channel: 'linkedin', action: 'jobs', args: [] }),
+    });
+    expect(res.status).toBe(401);
   }, 30000);
 });

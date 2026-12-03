@@ -102,13 +102,41 @@ cd Agent-Reach && agent-reach setup
 node /path/to/opengtm/backend/scripts/agent-reach-worker.mjs
 ```
 
-The worker prints the address it listens on. Put these two variables in the environment of the
-backend:
+The worker prints the address it listens on and a token. Put these three variables in the
+environment of the backend:
 
 ```bash
 AGENT_REACH_ENABLED=true
 AGENT_REACH_URL=http://<address of the worker>
+AGENT_REACH_TOKEN=<the token the worker printed>
 ```
+
+The token is not optional decoration. The worker stands in for a logged in session, so it refuses
+every request that does not carry it, and it refuses to bind to anything but the loopback address
+unless `AGENT_REACH_WORKER_ALLOW_REMOTE=true`.
+
+**A deployment on Vercel cannot reach `127.0.0.1` on your machine.** Give the worker an address that
+the deployment can reach, with a tunnel:
+
+```bash
+cloudflared tunnel --url http://127.0.0.1:8787
+```
+
+The tunnel prints a public address; use that one for `AGENT_REACH_URL`. The token is what keeps the
+bridge closed, so keep it secret.
+
+**The LinkedIn channel needs a session once.** Job postings are behind a login, so run this on the
+machine that holds the browser session and log in in the window it opens:
+
+```bash
+agent-reach login linkedin
+```
+
+`agent-reach doctor` shows which channels are ready, which need to be added with `agent-reach add
+<channel>` and which are still unverified.
+
+The `github` channel uses the GitHub API without a token, which allows 60 requests an hour. A token
+removes that ceiling: `agent-reach configure github-token <token>`.
 
 What it is used for: it is a **research provider**, so what it finds becomes evidence and the
 existing signal engine decides what that evidence means. The channel `linkedin` turns job postings

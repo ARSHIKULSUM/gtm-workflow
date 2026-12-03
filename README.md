@@ -266,7 +266,8 @@ bridges it to the backend over HTTP.
 - It is a research provider, so what it finds becomes evidence and the existing signal engine decides
   what it means. Job postings become `hiring_expansion` signals, with the same rule the careers pages
   already use.
-- It is off until `AGENT_REACH_ENABLED=true` and `AGENT_REACH_URL` point at the worker.
+- It is off until `AGENT_REACH_ENABLED=true` and `AGENT_REACH_URL` point at the worker. The worker
+  requires `AGENT_REACH_TOKEN` as well, because it stands in for a logged in session.
 - `AGENT_REACH_CHANNELS` picks the channels (default `linkedin,youtube`) and
   `AGENT_REACH_MAX_REQUESTS_PER_RUN` caps how many commands one run may spend.
 - Every item keeps the source id `agent_reach`, and a posting that names another company is dropped.

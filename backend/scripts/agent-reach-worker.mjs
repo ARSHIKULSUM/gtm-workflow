@@ -28,12 +28,23 @@
 
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 
 const HOST = (process.env.AGENT_REACH_WORKER_HOST || '127.0.0.1').trim();
 const PORT = Number(process.env.AGENT_REACH_WORKER_PORT || 8787);
 const BIN = (process.env.AGENT_REACH_BIN || 'agent-reach').trim();
 const TIMEOUT_SECONDS = Number(process.env.AGENT_REACH_WORKER_TIMEOUT || 120);
 const ALLOW_REMOTE = (process.env.AGENT_REACH_WORKER_ALLOW_REMOTE || 'false').toLowerCase() === 'true';
+
+/**
+ * The token every request has to carry.
+ *
+ * The worker stands in for a logged in session, so it must never be an open
+ * door: anyone who reaches it can drive the browser of the operator. When no
+ * token is given, one is made at startup and printed, and the backend needs
+ * the same one.
+ */
+const TOKEN = (process.env.AGENT_REACH_WORKER_TOKEN || '').trim() || randomBytes(24).toString('hex');
 
 let requests = 0;
 let lastError = null;
@@ -141,6 +152,13 @@ function readBody(request) {
   });
 }
 
+/** True when the request carries the token of the worker. */
+function authorized(request) {
+  const header = request.headers.authorization || '';
+  const given = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  return given.length > 0 && given === TOKEN;
+}
+
 function send(response, status, payload) {
   const body = JSON.stringify(payload);
   response.writeHead(status, {
@@ -193,6 +211,17 @@ async function handleReach(body, response) {
 
 const server = createServer(async (request, response) => {
   try {
+    if (!authorized(request)) {
+      send(response, 401, {
+        ok: false,
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'the request did not carry the token of this worker',
+          hint: 'Send "Authorization: Bearer <token>" and set AGENT_REACH_TOKEN in the backend.',
+        },
+      });
+      return;
+    }
     if (request.method === 'GET' && request.url === '/health') {
       send(response, 200, { ok: true, version, channels, requests, lastError });
       return;
@@ -240,7 +269,8 @@ server.listen(PORT, HOST, () => {
     'Agent Reach worker listening on http://' + shown + ':' + port + '\n' +
     'Set these in the backend:\n' +
     '  AGENT_REACH_ENABLED=true\n' +
-    '  AGENT_REACH_URL=http://' + shown + ':' + port + '\n',
+    '  AGENT_REACH_URL=http://' + shown + ':' + port + '\n' +
+    '  AGENT_REACH_TOKEN=' + TOKEN + '\n',
   );
 });
 
@@ -249,7 +279,9 @@ server.listen(PORT, HOST, () => {
 enqueue(async () => {
   const result = await runCommand(['version'], 20);
   const envelope = parseEnvelope(result.stdout);
-  version = (envelope && (envelope.version ?? envelope.meta?.version)) || null;
+  // The version is reported under "result" by the tool itself.
+  version =
+    (envelope && (envelope.version ?? envelope.result?.version ?? envelope.meta?.version)) || null;
   if (!version) {
     const text = String(result.stdout || '').trim().split('\n')[0] || null;
     version = text;

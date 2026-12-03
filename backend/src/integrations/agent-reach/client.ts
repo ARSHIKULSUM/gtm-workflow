@@ -26,6 +26,19 @@ function fail(message: string, detail?: string): IntegrationError {
 }
 
 /**
+ * The headers of a request to the worker.
+ *
+ * The worker stands in for a logged in session and refuses every request
+ * that does not carry its token.
+ */
+function headers(): Record<string, string> {
+  const out: Record<string, string> = { 'content-type': 'application/json' };
+  const token = (env.AGENT_REACH_TOKEN ?? '').trim();
+  if (token) out.authorization = 'Bearer ' + token;
+  return out;
+}
+
+/**
  * Run one Agent Reach command through the worker.
  *
  * The worker answers with the Agent Reach envelope even when the command
@@ -41,12 +54,18 @@ export async function runAgentReach(request: AgentReachRequest): Promise<AgentRe
   try {
     const res = await fetch(base + '/reach', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: headers(),
       body: JSON.stringify(request),
       signal: controller.signal,
     });
     const text = await res.text();
     if (!res.ok) {
+      if (res.status === 401) {
+        throw fail(
+          'the Agent Reach worker refused the request: the token does not match',
+          'Set AGENT_REACH_TOKEN to the token the worker printed at startup.',
+        );
+      }
       throw fail('the Agent Reach worker answered with ' + res.status, text.slice(0, 300));
     }
     let payload: AgentReachEnvelope;
@@ -78,7 +97,7 @@ export async function agentReachHealth(): Promise<AgentReachHealth> {
     return { ok: false, version: null, channels: [], requests: 0, lastError: 'AGENT_REACH_URL is not set' };
   }
   try {
-    const res = await fetch(base + '/health');
+    const res = await fetch(base + '/health', { headers: headers() });
     if (!res.ok) {
       return { ok: false, version: null, channels: [], requests: 0, lastError: 'HTTP ' + res.status };
     }
