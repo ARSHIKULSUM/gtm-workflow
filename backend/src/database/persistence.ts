@@ -1,9 +1,14 @@
 import fs from 'node:fs';
+import { gunzip, gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { createClient, type Client } from '@libsql/client/http';
 import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 
 const log = logger.child('persistence');
+
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
 
 /**
  * The hosted store that keeps the database between cold starts.
@@ -23,6 +28,9 @@ const SNAPSHOT_NAME = 'main';
 
 /** The first bytes of every SQLite database file. */
 const SQLITE_MAGIC = Buffer.concat([Buffer.from('SQLite format 3', 'binary'), Buffer.from([0])]);
+
+/** The first bytes of every gzip stream. A database file never starts with these. */
+const GZIP_MAGIC = Buffer.from([0x1f, 0x8b]);
 
 /** The upload waits a moment, so a burst of writes costs one upload. */
 const FLUSH_DEBOUNCE_MS = 1_000;
@@ -44,6 +52,7 @@ let inFlight: Promise<void> | null = null;
 let queue: Promise<void> = Promise.resolve();
 let lastStoredAt: string | null = null;
 let lastStoredBytes = 0;
+let lastStoredTransferBytes = 0;
 
 /** What happened to the stored snapshot the last time the application started. */
 export type RestoreState = 'none' | 'restored' | 'ignored' | 'timeout' | 'failed';
@@ -58,14 +67,14 @@ let lastRestore: RestoreState = 'none';
 export interface RestoreTimings {
   /** Time spent creating the client for the hosted store. */
   clientMs: number;
-  /** Time spent making sure the snapshot table exists. */
-  tableMs: number;
   /** Time spent reading the stored snapshot. */
   selectMs: number;
   /** Time spent writing the snapshot to the disk. */
   writeMs: number;
   /** The size of the snapshot that was read, in bytes. */
   bytes: number;
+  /** The size that travelled over the network, in bytes. */
+  transferBytes: number;
   /** Whether the deadline fired before the store answered. */
   deadlineFired: boolean;
 }
@@ -82,7 +91,7 @@ let lastRestoreTimings: RestoreTimings = emptyTimings();
 let uploadsAllowed = true;
 
 function emptyTimings(): RestoreTimings {
-  return { clientMs: 0, tableMs: 0, selectMs: 0, writeMs: 0, bytes: 0, deadlineFired: false };
+  return { clientMs: 0, selectMs: 0, writeMs: 0, bytes: 0, transferBytes: 0, deadlineFired: false };
 }
 
 /**
@@ -112,48 +121,106 @@ function remote(): Client {
 /**
  * Make sure the table that holds the snapshot exists.
  *
- * Returns how long the call took, because a first call to a store that is far
- * away can be slow, and that time has to show up in the start-up report.
+ * Only the first upload creates it. A cold start only reads the store, and a
+ * read never creates a table.
  */
-async function ensureTable(): Promise<number> {
-  if (tableReady) return 0;
-  const started = Date.now();
+async function createTable(): Promise<void> {
+  if (tableReady) return;
   await remote().execute(
     'CREATE TABLE IF NOT EXISTS ' + SNAPSHOT_TABLE
       + ' (name TEXT PRIMARY KEY, snapshot BLOB NOT NULL, updated_at TEXT NOT NULL)',
   );
   tableReady = true;
-  return Date.now() - started;
 }
 
-async function store(bytes: Buffer): Promise<void> {
-  await ensureTable();
+/** Whether the store says that the table does not exist yet. */
+function isMissingTable(error: unknown): boolean {
+  return String(error).includes('no such table');
+}
+
+/**
+ * Pack the database for the store.
+ *
+ * A database file is mostly empty pages, so it shrinks to a fraction of its
+ * size. The store is reached over the network on every cold start, so the
+ * size of the payload is the size of the wait.
+ */
+async function packSnapshot(bytes: Buffer): Promise<Buffer> {
+  return gzipAsync(bytes, { level: 6 });
+}
+
+/**
+ * Unpack a stored snapshot.
+ *
+ * A snapshot that was stored before packing was introduced is a plain database
+ * file, and is used as it is.
+ */
+async function unpackSnapshot(bytes: Buffer): Promise<Buffer> {
+  if (bytes.length < 2 || bytes[0] !== GZIP_MAGIC[0] || bytes[1] !== GZIP_MAGIC[1]) return bytes;
+  return gunzipAsync(bytes);
+}
+
+async function insertSnapshot(packed: Buffer): Promise<void> {
   await remote().execute({
     sql:
       'INSERT INTO ' + SNAPSHOT_TABLE + ' (name, snapshot, updated_at) VALUES (?, ?, ?)'
       + ' ON CONFLICT(name) DO UPDATE SET snapshot = excluded.snapshot, updated_at = excluded.updated_at',
-    args: [SNAPSHOT_NAME, bytes, new Date().toISOString()],
+    args: [SNAPSHOT_NAME, packed, new Date().toISOString()],
   });
 }
 
-/** Read the stored snapshot, when there is one, and measure how long it took. */
+/**
+ * Put the database in the store.
+ *
+ * The table is only created when the store says it does not exist, so an
+ * upload does not pay for a write that changes nothing.
+ *
+ * Returns how many bytes travelled over the network.
+ */
+async function store(bytes: Buffer): Promise<number> {
+  const packed = await packSnapshot(bytes);
+  try {
+    await insertSnapshot(packed);
+  } catch (error) {
+    if (!isMissingTable(error)) throw error;
+    await createTable();
+    await insertSnapshot(packed);
+  }
+  return packed.length;
+}
+
+/**
+ * Read the stored snapshot, when there is one, and measure how long it took.
+ *
+ * The read never writes to the store. A cold start needs the snapshot that is
+ * already there, and a write on the way in is a round trip to the primary
+ * that a restore does not need.
+ */
 async function readSnapshotWithTimings(timings: RestoreTimings): Promise<Buffer | null> {
   const clientStart = Date.now();
   remote();
   timings.clientMs = Date.now() - clientStart;
 
-  timings.tableMs = await ensureTable();
-
   const selectStart = Date.now();
-  const result = await remote().execute({
-    sql: 'SELECT snapshot FROM ' + SNAPSHOT_TABLE + ' WHERE name = ?',
-    args: [SNAPSHOT_NAME],
-  });
-  timings.selectMs = Date.now() - selectStart;
+  let result: { rows: unknown[] };
+  try {
+    result = await remote().execute({
+      sql: 'SELECT snapshot FROM ' + SNAPSHOT_TABLE + ' WHERE name = ?',
+      args: [SNAPSHOT_NAME],
+    });
+  } catch (error) {
+    // The table does not exist yet, so the store holds no snapshot.
+    if (isMissingTable(error)) return null;
+    throw error;
+  } finally {
+    timings.selectMs = Date.now() - selectStart;
+  }
 
   const row = result.rows[0] as unknown as { snapshot: Uint8Array } | undefined;
   if (!row) return null;
-  const bytes = Buffer.from(row.snapshot);
+  const stored = Buffer.from(row.snapshot);
+  timings.transferBytes = stored.length;
+  const bytes = await unpackSnapshot(stored);
   timings.bytes = bytes.length;
   return bytes;
 }
@@ -177,10 +244,11 @@ export function restoreTimings(): RestoreTimings {
 /** Store the given bytes as the snapshot the next cold start restores. */
 export async function writeSnapshot(bytes: Buffer): Promise<void> {
   if (!isSyncEnabled || !uploadsAllowed) return;
-  await store(bytes);
+  const transferBytes = await store(bytes);
   lastStoredAt = new Date().toISOString();
   lastStoredBytes = bytes.length;
-  log.info('database snapshot stored', { bytes: bytes.length });
+  lastStoredTransferBytes = transferBytes;
+  log.info('database snapshot stored', { bytes: bytes.length, transferBytes });
 }
 
 /**
@@ -275,10 +343,11 @@ export async function flushPendingSnapshot(timeoutMs: number = FLUSH_TIMEOUT_MS)
       pendingBackup = null;
       const work = enqueue(async () => {
         const bytes = await backup();
-        await store(bytes);
+        const transferBytes = await store(bytes);
         lastStoredAt = new Date().toISOString();
         lastStoredBytes = bytes.length;
-        log.info('database snapshot stored', { bytes: bytes.length });
+        lastStoredTransferBytes = transferBytes;
+        log.info('database snapshot stored', { bytes: bytes.length, transferBytes });
       });
       track(work);
     }
@@ -354,6 +423,7 @@ export function persistenceStatus(): {
   pending: boolean;
   lastStoredAt: string | null;
   lastStoredBytes: number;
+  lastStoredTransferBytes: number;
   url: 'absent' | 'empty' | 'present';
   token: 'absent' | 'empty' | 'present';
   databasePath: string;
@@ -367,6 +437,8 @@ export function persistenceStatus(): {
     pending: pendingBackup !== null || inFlight !== null,
     lastStoredAt,
     lastStoredBytes,
+    // The bytes that travelled over the network, which is what the wait costs.
+    lastStoredTransferBytes,
     // The values themselves stay out of the response.
     url: presence(process.env.DATABASE_SYNC_URL),
     token: presence(process.env.DATABASE_AUTH_TOKEN),
