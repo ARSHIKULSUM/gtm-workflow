@@ -2,53 +2,18 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { apiGet, apiSend, splitCsv } from '../../lib/api';
+import { apiGet, apiSend } from '../../lib/api';
 import type { ApifyEstimate, IcpProfile } from '../../lib/types';
+import { EMPTY_FORM, IcpFormFields, payloadFromForm, type IcpFormState } from '../../components/IcpForm';
 
 const PAID_PROVIDERS = [
   { id: 'google_maps_apify', label: 'Google Maps', hint: 'Local businesses from Google Maps. Paid per place.' },
   { id: 'linkedin_apify', label: 'LinkedIn', hint: 'LinkedIn profiles and company pages. Opt-in, personal data, paid per profile.' },
 ] as const;
 
-const BUYING_SIGNALS = [
-  'recently_raised_funding', 'hiring_sales_team', 'hiring_marketing_team', 'hiring_revops',
-  'entering_new_markets', 'launching_products', 'expanding_teams', 'implementing_crm',
-  'recently_appointed_executive',
-];
-
-const EMPTY_FORM = {
-  name: '',
-  description: '',
-  industry: '',
-  subIndustry: '',
-  country: '',
-  state: '',
-  city: '',
-  employeeMin: '',
-  employeeMax: '',
-  revenueMin: '',
-  revenueMax: '',
-  companyStage: '',
-  fundingStage: '',
-  businessModel: '',
-  technologies: '',
-  keywords: '',
-  excludedIndustries: '',
-  excludedCompanyTypes: '',
-  targetJobTitles: '',
-  seniorityLevels: '',
-  departments: '',
-  decisionMakerTypes: '',
-  contactLocation: '',
-  excludedJobTitles: '',
-  buyingSignals: [] as string[],
-};
-
-type FormState = typeof EMPTY_FORM;
-
 export default function IcpListPage() {
   const [icps, setIcps] = useState<IcpProfile[]>([]);
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [form, setForm] = useState<IcpFormState>(EMPTY_FORM);
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -70,42 +35,15 @@ export default function IcpListPage() {
     void load();
   }, []);
 
-  const update = (key: keyof FormState, value: string | string[]): void => {
-    setForm((current) => ({ ...current, [key]: value }) as FormState);
+  const update = (key: keyof IcpFormState, value: string | string[]): void => {
+    setForm((current) => ({ ...current, [key]: value }) as IcpFormState);
   };
 
   const submit = async (): Promise<void> => {
     setBusy('create');
     setError(null);
     try {
-      const numeric = (value: string): number | null => (value.trim() === '' ? null : Number(value));
-      await apiSend('/api/icps', 'POST', {
-        name: form.name.trim(),
-        description: form.description.trim() || null,
-        industry: form.industry.trim() || null,
-        subIndustry: form.subIndustry.trim() || null,
-        country: form.country.trim() || null,
-        state: form.state.trim() || null,
-        city: form.city.trim() || null,
-        employeeMin: numeric(form.employeeMin),
-        employeeMax: numeric(form.employeeMax),
-        revenueMin: numeric(form.revenueMin),
-        revenueMax: numeric(form.revenueMax),
-        companyStage: form.companyStage.trim() || null,
-        fundingStage: form.fundingStage.trim() || null,
-        businessModel: form.businessModel.trim() || null,
-        technologies: splitCsv(form.technologies),
-        keywords: splitCsv(form.keywords),
-        excludedIndustries: splitCsv(form.excludedIndustries),
-        excludedCompanyTypes: splitCsv(form.excludedCompanyTypes),
-        targetJobTitles: splitCsv(form.targetJobTitles),
-        seniorityLevels: splitCsv(form.seniorityLevels),
-        departments: splitCsv(form.departments),
-        decisionMakerTypes: splitCsv(form.decisionMakerTypes),
-        contactLocation: form.contactLocation.trim() || null,
-        excludedJobTitles: splitCsv(form.excludedJobTitles),
-        buyingSignals: form.buyingSignals,
-      });
+      await apiSend('/api/icps', 'POST', payloadFromForm(form));
       setForm(EMPTY_FORM);
       setShowForm(false);
       await load();
@@ -190,19 +128,6 @@ export default function IcpListPage() {
     }
   };
 
-  const field = (key: keyof FormState, label: string, placeholder: string, type: string = 'text'): React.ReactNode => (
-    <div>
-      <label className="label">{label}</label>
-      <input
-        className="input"
-        type={type}
-        placeholder={placeholder}
-        value={String(form[key])}
-        onChange={(event) => update(key, event.target.value)}
-      />
-    </div>
-  );
-
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between">
@@ -221,58 +146,7 @@ export default function IcpListPage() {
         <div className="card">
           <div className="card-header"><h2 className="card-title">Define an ideal customer profile</h2></div>
           <div className="space-y-6 px-5 py-4">
-            <div className="grid gap-4 md:grid-cols-3">
-              {field('name', 'Profile name', 'B2B SaaS - United States')}
-              {field('industry', 'Industry', 'B2B SaaS')}
-              {field('subIndustry', 'Sub-industry', 'Software as a service')}
-              {field('country', 'Country', 'United States')}
-              {field('state', 'State or region', 'California')}
-              {field('city', 'City', 'San Francisco')}
-              {field('employeeMin', 'Employees (min)', '20', 'number')}
-              {field('employeeMax', 'Employees (max)', '200', 'number')}
-              {field('revenueMin', 'Revenue (min, USD)', '1000000', 'number')}
-              {field('revenueMax', 'Revenue (max, USD)', '50000000', 'number')}
-              {field('companyStage', 'Company stage', 'growth')}
-              {field('fundingStage', 'Funding stage', 'Series A')}
-              {field('businessModel', 'Business model', 'B2B subscription')}
-              {field('contactLocation', 'Contact location', 'United States')}
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              {field('technologies', 'Technologies (comma separated)', 'HubSpot, Salesforce, React')}
-              {field('keywords', 'Keywords (comma separated)', 'saas, b2b software')}
-              {field('excludedIndustries', 'Excluded industries', 'marketing agency, consulting')}
-              {field('excludedCompanyTypes', 'Excluded company types', 'consulting company')}
-              {field('targetJobTitles', 'Target job titles', 'Founder, CEO, VP of Sales')}
-              {field('seniorityLevels', 'Seniority levels', 'c_suite, founder, vp')}
-              {field('departments', 'Departments', 'sales, revenue, growth')}
-              {field('decisionMakerTypes', 'Decision-maker types', 'economic_buyer')}
-              {field('excludedJobTitles', 'Excluded job titles', 'intern')}
-            </div>
-
-            <div>
-              <label className="label">Buying signal preferences</label>
-              <div className="flex flex-wrap gap-2">
-                {BUYING_SIGNALS.map((signal) => {
-                  const active = form.buyingSignals.includes(signal);
-                  return (
-                    <button
-                      key={signal}
-                      type="button"
-                      onClick={() =>
-                        update('buyingSignals', active
-                          ? form.buyingSignals.filter((item) => item !== signal)
-                          : [...form.buyingSignals, signal])
-                      }
-                      className={'rounded-full px-3 py-1 text-xs font-medium ring-1 ring-inset ' +
-                        (active ? 'bg-ink-900 text-white ring-ink-900' : 'bg-white text-ink-600 ring-ink-300 hover:bg-ink-50')}
-                    >
-                      {signal.replace(/_/g, ' ')}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <IcpFormFields form={form} onChange={update} />
 
             <div className="flex justify-end gap-2">
               <button className="btn-secondary" onClick={() => setShowForm(false)}>Cancel</button>
@@ -340,7 +214,7 @@ export default function IcpListPage() {
                         )}
                         {(estimates[icp.id] ?? []).length ? (
                           <p className="text-xs tabular-nums text-ink-600">
-                            {estimates[icp.id]!.map((estimate) => estimate.estimatedUsd.toFixed(4) + ' USD (' + estimate.units + ' ' + estimate.unit + ')').join(' + ')}
+                            {(estimates[icp.id]!).map((estimate) => estimate.estimatedUsd.toFixed(4) + ' USD (' + estimate.units + ' ' + estimate.unit + ')').join(', ')}
                           </p>
                         ) : null}
                         {runCost[icp.id] ? (
