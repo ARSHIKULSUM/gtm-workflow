@@ -40,12 +40,13 @@ export async function workflowDiscovery(payload: JobPayload): Promise<WorkflowRe
 }
 
 /** Workflow A2 - people discovery for one company. */
-export async function workflowPeopleDiscovery(payload: JobPayload): Promise<WorkflowResult> {
+export async function workflowPeopleDiscovery(payload: JobPayload, deadlineAt?: number): Promise<WorkflowResult> {
   if (!payload.companyId) throw new Error('companyId is required for people discovery');
   const report = await discoverPeople({
     companyId: payload.companyId,
     icpId: payload.icpId,
     providers: Array.isArray(payload.providers) ? (payload.providers as string[]) : undefined,
+    deadlineAt,
   });
   const followUps = report.contactIds.map((contactId) => ({
     type: 'ENRICH_CONTACT' as JobType,
@@ -194,11 +195,11 @@ export async function workflowQualify(payload: JobPayload): Promise<WorkflowResu
 }
 
 /** Workflow A+B+C chained for a single company. */
-export async function workflowPipeline(payload: JobPayload): Promise<WorkflowResult> {
+export async function workflowPipeline(payload: JobPayload, deadlineAt?: number): Promise<WorkflowResult> {
   if (!payload.companyId) throw new Error('companyId is required');
-  const enrich = await workflowEnrichCompany(payload);
+  const enrich = await workflowEnrichCompany(payload, deadlineAt);
   const details: Record<string, unknown> = { enrichment: enrich.details };
-  const people = await workflowPeopleDiscovery(payload);
+  const people = await workflowPeopleDiscovery(payload, deadlineAt);
   details.people = people.details;
   const contacts = db
     .select()

@@ -97,6 +97,8 @@ export interface PeopleDiscoveryOptions {
   icpId?: string;
   /** Optional providers that have to be requested explicitly. */
   providers?: string[];
+  /** The moment the crawl has to stop, so a job cannot run past the end of its run. */
+  deadlineAt?: number;
 }
 
 export async function discoverPeople(options: PeopleDiscoveryOptions): Promise<PeopleReport> {
@@ -136,7 +138,7 @@ export async function discoverPeople(options: PeopleDiscoveryOptions): Promise<P
 
   if (company.domain) {
     try {
-      const crawl = await crawlCompanySite(company.domain, { maxPages: 8 });
+      const crawl = await crawlCompanySite(company.domain, { maxPages: 8, deadlineAt: options.deadlineAt });
       const teamPages = crawl.pages.filter((page) => page.isTeamPage);
       const pages = teamPages.length ? teamPages : crawl.pages.slice(0, 3);
       for (const page of pages) {

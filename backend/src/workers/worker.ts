@@ -25,7 +25,7 @@ export async function runJob(type: JobType, payload: JobPayload, deadlineAt?: nu
     case 'DISCOVER_COMPANIES':
       return workflowDiscovery(payload);
     case 'DISCOVER_PEOPLE':
-      return workflowPeopleDiscovery(payload);
+      return workflowPeopleDiscovery(payload, deadlineAt);
     case 'ENRICH_COMPANY':
       return workflowEnrichCompany(payload, deadlineAt);
     case 'ENRICH_CONTACT':
@@ -33,7 +33,7 @@ export async function runJob(type: JobType, payload: JobPayload, deadlineAt?: nu
     case 'QUALIFY_CONTACT':
       return workflowQualify(payload);
     case 'PIPELINE_COMPANY':
-      return workflowPipeline(payload);
+      return workflowPipeline(payload, deadlineAt);
     case 'RESEARCH_LEAD':
       return workflowResearch(payload);
     case 'GENERATE_OUTREACH':
@@ -77,25 +77,34 @@ export async function tick(deadlineAt?: number): Promise<void> {
         log.warn('stale re-check failed', { err: String(err) });
       }
     }
+    // The jobs are claimed first and run together. Each one works on another
+    // company, so another host, and the crawl of one does not have to wait for
+    // the crawl of the other to finish.
+    const claimed: NonNullable<ReturnType<typeof claimNextJob>>[] = [];
     for (let i = 0; i < env.WORKER_CONCURRENCY; i += 1) {
       // A job is only claimed when there is time left for it.
       if (deadlineAt !== undefined && Date.now() >= deadlineAt) break;
       const job = claimNextJob();
       if (!job) break;
-      // A job never runs past the end of the run, and it has its own budget
-      // so that one slow company cannot eat the whole run.
-      const jobDeadline = Math.min(
-        deadlineAt ?? Date.now() + env.ENRICHMENT_JOB_BUDGET_MS,
-        Date.now() + env.ENRICHMENT_JOB_BUDGET_MS,
-      );
-      try {
-        const result = await runJob(job.type as JobType, (job.payload ?? {}) as JobPayload, jobDeadline);
-        completeJob(job.id, result as unknown as Record<string, unknown>, result.status);
-        log.info('job completed', { id: job.id, type: job.type, status: result.status });
-      } catch (err) {
-        failJob(job.id, err);
-      }
+      claimed.push(job);
     }
+    await Promise.all(
+      claimed.map(async (job) => {
+        // A job never runs past the end of the run, and it has its own budget
+        // so that one slow company cannot eat the whole run.
+        const jobDeadline = Math.min(
+          deadlineAt ?? Date.now() + env.ENRICHMENT_JOB_BUDGET_MS,
+          Date.now() + env.ENRICHMENT_JOB_BUDGET_MS,
+        );
+        try {
+          const result = await runJob(job.type as JobType, (job.payload ?? {}) as JobPayload, jobDeadline);
+          completeJob(job.id, result as unknown as Record<string, unknown>, result.status);
+          log.info('job completed', { id: job.id, type: job.type, status: result.status });
+        } catch (err) {
+          failJob(job.id, err);
+        }
+      }),
+    );
   } finally {
     running = false;
   }

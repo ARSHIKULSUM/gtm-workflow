@@ -169,7 +169,13 @@ const schema = z.object({
   // stays off there and the explicit /api/.../run endpoints are used instead.
   WORKER_ENABLED: boolFlag(!isServerless),
   WORKER_POLL_MS: z.coerce.number().int().positive().default(3000),
-  WORKER_CONCURRENCY: z.coerce.number().int().positive().default(2),
+  /**
+   * How many jobs run at the same time.
+   *
+   * The jobs work on different companies, so different hosts, and the crawl of
+   * one does not have to wait for the crawl of the other.
+   */
+  WORKER_CONCURRENCY: z.coerce.number().int().positive().default(3),
 
   QUAL_WEIGHT_INDUSTRY: z.coerce.number().default(20),
   QUAL_WEIGHT_SIZE: z.coerce.number().default(20),

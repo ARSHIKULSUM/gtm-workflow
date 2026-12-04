@@ -178,10 +178,13 @@ async function respectHostDelay(url: string, minDelayMs: number): Promise<void> 
     return;
   }
   if (minDelayMs <= 0) return;
+  // The slot is taken before the wait, so two requests to the same host that
+  // start at the same time are still a delay apart from each other.
+  const now = Date.now();
   const next = hostNextAllowed.get(host) ?? 0;
-  const wait = next - Date.now();
+  const wait = Math.max(0, next - now);
+  hostNextAllowed.set(host, Math.max(now, next) + minDelayMs);
   if (wait > 0) await sleep(wait);
-  hostNextAllowed.set(host, Date.now() + minDelayMs);
 }
 
 function shouldRetry(status: number): boolean {
