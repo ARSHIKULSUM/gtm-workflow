@@ -11,6 +11,7 @@ import { exportCompanies, exportContacts } from '../modules/export/export.js';
 import { qualifyContact } from '../modules/qualification/qualification.js';
 import { enrichCompany, enrichContact } from '../modules/enrichment/enrichment.js';
 import { discoverCompanies } from '../modules/discovery/company-discovery.js';
+import { evaluateProfile, coverageReport, evaluationsForCompany, evaluateAndStore } from '../modules/icp/evaluation.js';
 import { discoverPeople } from '../modules/discovery/people-discovery.js';
 import { countQueuedJobs, dedupeQueuedJobs, enqueueJob, listJobs, retryJob } from '../workers/queue.js';
 import { countCachedPages, pruneHttpCache } from '../integrations/http/client.js';
@@ -92,6 +93,23 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const ok = deleteIcp((request.params as { id: string }).id);
     if (!ok) return reply.status(404).send({ error: 'ICP profile not found' });
     return { deleted: true };
+  });
+
+  // Judge every company of the workspace against the profile.
+  //
+  // The report is the funnel of the profile: what every criterion removed, and
+  // how many companies could not be judged because the data is missing.
+  app.post('/api/icps/:id/evaluate', async (request, reply) => {
+    const id = (request.params as { id: string }).id;
+    if (!getIcp(id)) return reply.status(404).send({ error: 'ICP profile not found' });
+    return evaluateProfile(id);
+  });
+
+  // How much of the workspace can be judged at all.
+  app.get('/api/icps/:id/coverage', async (request, reply) => {
+    const id = (request.params as { id: string }).id;
+    if (!getIcp(id)) return reply.status(404).send({ error: 'ICP profile not found' });
+    return coverageReport(id);
   });
 
   // ---------------------------------------------------------- Discovery
@@ -294,7 +312,25 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       .from(schema.qualificationScores)
       .where(and(eq(schema.qualificationScores.companyId, id), eq(schema.qualificationScores.isCurrent, true)))
       .all();
-    return { company, technologies, evidence, contacts, signals, qualification };
+    // Why the company passes or fails the profile, criterion by criterion.
+    const evaluations = evaluationsForCompany(id);
+    return { company, technologies, evidence, contacts, signals, qualification, evaluations };
+  });
+
+  // Judge one company against a profile and keep the reason.
+  app.post('/api/companies/:id/evaluate', async (request, reply) => {
+    const id = (request.params as { id: string }).id;
+    const body = (request.body ?? {}) as { icpId?: string };
+    const company = db.select().from(schema.companies).where(eq(schema.companies.id, id)).get();
+    if (!company) return reply.status(404).send({ error: 'Company not found' });
+    const profiles = listIcps();
+    const icpId = body.icpId ?? profiles.find((profile) => profile.isActive)?.id ?? profiles[0]?.id;
+    if (!icpId) return reply.status(400).send({ error: 'There is no ICP profile to judge against' });
+    const icp = getIcp(icpId);
+    if (!icp) return reply.status(404).send({ error: 'ICP profile not found' });
+    const contacts = db.select().from(schema.contacts).where(eq(schema.contacts.companyId, id)).all();
+    const evaluation = evaluateAndStore(company, icp, contacts);
+    return { evaluation };
   });
 
   app.patch('/api/companies/:id', async (request, reply) => {

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { CriterionVerdict } from '../modules/icp/criteria.js';
 
 const now = sql`CURRENT_TIMESTAMP`;
 
@@ -255,6 +256,32 @@ export const qualificationScores = sqliteTable(
     index('idx_qual_contact').on(t.contactId),
     index('idx_qual_category').on(t.category),
     index('idx_qual_icp').on(t.icpProfileId),
+  ],
+);
+
+// ------------------------------------------- The judgement of a company
+export const companyIcpEvaluations = sqliteTable(
+  'company_icp_evaluations',
+  {
+    id: text('id').primaryKey(),
+    companyId: text('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
+    icpProfileId: text('icp_profile_id').notNull().references(() => icpProfiles.id, { onDelete: 'cascade' }),
+    contactId: text('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
+    verdict: text('verdict').notNull(),
+    score: integer('score').notNull().default(0),
+    criteria: text('criteria', { mode: 'json' }).$type<CriterionVerdict[]>().notNull().default([]),
+    passed: integer('passed').notNull().default(0),
+    failed: integer('failed').notNull().default(0),
+    unknownCount: integer('unknown_count').notNull().default(0),
+    judged: integer('judged').notNull().default(0),
+    excludedReason: text('excluded_reason'),
+    evaluatedAt: text('evaluated_at').notNull(),
+    isCurrent: integer('is_current', { mode: 'boolean' }).notNull().default(true),
+  },
+  (t) => [
+    index('idx_eval_company').on(t.companyId),
+    index('idx_eval_icp').on(t.icpProfileId),
+    index('idx_eval_icp_company').on(t.icpProfileId, t.companyId),
   ],
 );
 

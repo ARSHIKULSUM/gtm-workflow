@@ -56,6 +56,77 @@ export interface Company {
   qualification: { score: number; category: string; icpProfileId: string } | null;
 }
 
+/** One criterion of an ICP profile and what it said about a company. */
+export interface CriterionVerdict {
+  key: string;
+  label: string;
+  scope: 'company' | 'contact';
+  status: 'pass' | 'fail' | 'unknown' | 'not_configured';
+  reason: string;
+  weight: number;
+  observed: string | null;
+  expected: string | null;
+  exclusion: boolean;
+}
+
+/** The judgement of one company against one profile. */
+export interface CompanyEvaluation {
+  id: string;
+  companyId: string;
+  icpProfileId: string;
+  contactId: string | null;
+  verdict: 'match' | 'no_match' | 'needs_more_data';
+  score: number;
+  criteria: CriterionVerdict[];
+  passed: number;
+  failed: number;
+  unknownCount: number;
+  judged: number;
+  excludedReason: string | null;
+  evaluatedAt: string;
+}
+
+/** What one criterion removed from the workspace. */
+export interface CriterionSummary {
+  key: string;
+  label: string;
+  scope: 'company' | 'contact';
+  configured: boolean;
+  judged: number;
+  passed: number;
+  failed: number;
+  unknown: number;
+  coverage: number;
+  unknownReason: string | null;
+}
+
+/** The funnel of a profile: what it kept, what it removed, what it could not judge. */
+export interface EvaluationReport {
+  icpId: string;
+  icpName: string;
+  evaluatedAt: string;
+  companies: number;
+  matches: number;
+  noMatches: number;
+  needsMoreData: number;
+  criteria: CriterionSummary[];
+  topMatches: { companyId: string; name: string; score: number; verdict: string }[];
+}
+
+/** How much of the workspace can be judged at all. */
+export interface CoverageReport {
+  companies: number;
+  contacts: number;
+  criteria: {
+    key: string;
+    label: string;
+    scope: string;
+    judged: number;
+    unknown: number;
+    unknownReason: string | null;
+  }[];
+}
+
 export interface Contact {
   id: string;
   companyId: string | null;

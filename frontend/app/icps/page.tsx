@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { Fragment } from 'react';
 import { useEffect, useState } from 'react';
 import { apiGet, apiSend } from '../../lib/api';
 import type { ApifyEstimate, IcpProfile } from '../../lib/types';
 import { EMPTY_FORM, IcpFormFields, payloadFromForm, type IcpFormState } from '../../components/IcpForm';
+import IcpEvaluation from '../../components/IcpEvaluation';
 
 const PAID_PROVIDERS = [
   { id: 'google_maps_apify', label: 'Google Maps', hint: 'Local businesses from Google Maps. Paid per place.' },
@@ -211,7 +213,8 @@ export default function IcpListPage() {
               </thead>
               <tbody>
                 {icps.map((icp) => (
-                  <tr key={icp.id}>
+                  <Fragment key={icp.id}>
+                  <tr>
                     <td>
                       <Link href={'/icps/' + icp.id} className="font-medium text-ink-900 hover:underline">{icp.name}</Link>
                       <p className="text-xs text-ink-400">{icp.industry ?? 'any industry'} - {icp.country ?? 'any country'}</p>
@@ -274,6 +277,14 @@ export default function IcpListPage() {
                       </div>
                     </td>
                   </tr>
+                  <tr>
+                    <td colSpan={5} className="p-0">
+                      <div className="px-5 pb-4">
+                        <IcpEvaluation icpId={icp.id} icpName={icp.name} />
+                      </div>
+                    </td>
+                  </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table>

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { apiGet, apiSend } from '../../../lib/api';
-import type { Company, FieldEvidence, IcpProfile } from '../../../lib/types';
+import type { Company, CompanyEvaluation, FieldEvidence, IcpProfile } from '../../../lib/types';
 import StatusBadge from '../../../components/StatusBadge';
 
 interface Technology {
@@ -37,6 +37,7 @@ export default function CompanyDetailPage() {
   const [evidence, setEvidence] = useState<FieldEvidence[]>([]);
   const [contacts, setContacts] = useState<{ id: string; fullName: string; jobTitle: string | null }[]>([]);
   const [signals, setSignals] = useState<BuyingSignal[]>([]);
+  const [evaluations, setEvaluations] = useState<CompanyEvaluation[]>([]);
   const [icps, setIcps] = useState<IcpProfile[]>([]);
   const [selectedIcp, setSelectedIcp] = useState('');
   const [message, setMessage] = useState<string | null>(null);
@@ -52,12 +53,14 @@ export default function CompanyDetailPage() {
         evidence: FieldEvidence[];
         contacts: { id: string; fullName: string; jobTitle: string | null }[];
         signals: BuyingSignal[];
+        evaluations?: CompanyEvaluation[];
       }>('/api/companies/' + companyId);
       setCompany(data.company);
       setTechnologies(data.technologies);
       setEvidence(data.evidence);
       setContacts(data.contacts);
       setSignals(data.signals ?? []);
+      setEvaluations(data.evaluations ?? []);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -98,6 +101,11 @@ export default function CompanyDetailPage() {
     const existing = currentByField.get(row.field);
     if (!existing || row.confidence > existing.confidence) currentByField.set(row.field, row);
   }
+
+  // The verdict of the profile that is selected, or the first one that has a
+  // verdict for this company.
+  const evaluation: CompanyEvaluation | null =
+    evaluations.find((item) => item.icpProfileId === selectedIcp) ?? evaluations[0] ?? null;
 
   return (
     <div className="space-y-5">
@@ -146,6 +154,69 @@ export default function CompanyDetailPage() {
             })}
           </dl>
           <p className="mt-3 text-xs text-ink-400">Enrichment status: <StatusBadge status={company.enrichmentStatus} /></p>
+        </div>
+
+        <div className="card p-4">
+          <h2 className="card-title">Why this company</h2>
+          {evaluation ? (
+            <>
+              <p className="mt-2 text-xs text-ink-600">
+                <span
+                  className={
+                    evaluation.verdict === 'match'
+                      ? 'font-medium text-green-700'
+                      : evaluation.verdict === 'no_match'
+                        ? 'font-medium text-red-700'
+                        : 'font-medium text-amber-700'
+                  }
+                >
+                  {evaluation.verdict === 'match'
+                    ? 'Matches the profile'
+                    : evaluation.verdict === 'no_match'
+                      ? 'Does not match the profile'
+                      : 'Needs more data to decide'}
+                </span>{' '}
+                - score {evaluation.score}, {evaluation.passed} passed, {evaluation.failed} failed, {evaluation.unknownCount} unknown
+              </p>
+              {evaluation.excludedReason ? (
+                <p className="mt-1 text-xs text-red-700">{evaluation.excludedReason}</p>
+              ) : null}
+              <ul className="mt-3 space-y-2 text-xs">
+                {evaluation.criteria.map((criterion) => (
+                  <li key={criterion.key} className="border-b border-ink-100 pb-2 last:border-0 last:pb-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-ink-800">{criterion.label}</span>
+                      <span
+                        className={
+                          criterion.status === 'pass'
+                            ? 'font-medium text-green-700'
+                            : criterion.status === 'fail'
+                              ? 'font-medium text-red-700'
+                              : 'font-medium text-amber-700'
+                        }
+                      >
+                        {criterion.status === 'not_configured' ? 'not set' : criterion.status}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-ink-500">{criterion.reason}</p>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <>
+              <p className="mt-2 text-sm text-ink-400">
+                Not judged against a profile yet. Judging runs every criterion of the profile and says what it removed.
+              </p>
+              <button
+                className="btn-secondary mt-3"
+                onClick={() => run('Judging', () => apiSend('/api/companies/' + companyId + '/evaluate', 'POST', { icpId: selectedIcp || undefined }))}
+                disabled={busy === 'Judging' || icps.length === 0}
+              >
+                {busy === 'Judging' ? 'Judging...' : 'Judge against the profile'}
+              </button>
+            </>
+          )}
         </div>
 
         <div className="card p-4">

@@ -40,6 +40,7 @@ export function runMigrations(options: { reset?: boolean } = {}): MigrationResul
   if (options.reset) {
     sqlite.exec(`
       DROP TABLE IF EXISTS icp_profiles;
+      DROP TABLE IF EXISTS company_icp_evaluations;
       DROP TABLE IF EXISTS enrichment_records;
       DROP TABLE IF EXISTS email_records;
       DROP TABLE IF EXISTS phone_records;
