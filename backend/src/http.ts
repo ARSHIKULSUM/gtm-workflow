@@ -6,6 +6,7 @@ import { env } from './config/env.js';
 import { runMigrations } from './database/migrate.js';
 import { backupBytes } from './database/client.js';
 import { flushPendingSnapshot, scheduleSnapshot } from './database/persistence.js';
+import { pruneHttpCache } from './integrations/http/client.js';
 import { startWorker } from './workers/worker.js';
 import { logger } from './utils/logger.js';
 
@@ -76,6 +77,10 @@ export function configureApp(app: FastifyInstance): void {
 export function prepareDatabase(): void {
   const migrations = runMigrations();
   log.info('database ready', { applied: migrations.applied.length, skipped: migrations.skipped.length });
+  // The cached pages of every crawl are the biggest part of the database, and
+  // the database is uploaded after every write. Old pages go first.
+  const pruned = pruneHttpCache();
+  if (pruned > 0) log.info('the http cache was pruned', { pruned });
   // The schema may have changed, so the hosted snapshot is refreshed.
   scheduleSnapshot(backupBytes);
 }

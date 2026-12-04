@@ -146,6 +146,8 @@ const schema = z.object({
   HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
   RESPECT_ROBOTS_TXT: boolFlag(true),
   HTTP_USER_AGENT: z.string().default('OpenGTM/0.1 (+https://github.com/opengtm)'),
+  /** How many pages the cache keeps. The whole database is uploaded on every write. */
+  HTTP_CACHE_MAX_ENTRIES: z.coerce.number().int().positive().default(200),
 
   /** How long the free job board provider may run. */
   JOB_BOARD_BUDGET_MS: z.coerce.number().int().positive().default(25_000),

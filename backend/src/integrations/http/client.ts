@@ -65,6 +65,48 @@ function readCache(key: string): { body: string; headers: Record<string, string>
   }
 }
 
+/**
+ * Keep the cache small.
+ *
+ * Every page of every crawl is cached, and the whole database is uploaded to
+ * the hosted store after every write. A cache that holds every page ever
+ * fetched makes that upload enormous, and an upload that is too slow is a
+ * write that never reaches the store. The newest pages are the ones the next
+ * crawl asks for, so the old ones go.
+ */
+function pruneCache(): void {
+  try {
+    sqlite
+      .prepare(
+        'DELETE FROM http_cache WHERE cache_key NOT IN (SELECT cache_key FROM http_cache ORDER BY fetched_at DESC LIMIT ?)',
+      )
+      .run(env.HTTP_CACHE_MAX_ENTRIES);
+  } catch (err) {
+    log.debug('the cache could not be pruned', { err: String(err) });
+  }
+}
+
+/** Drop the pages that are not needed any more, so a snapshot stays small. */
+export function pruneHttpCache(): number {
+  const before = (sqlite.prepare('SELECT COUNT(*) AS count FROM http_cache').get() as { count: number } | undefined)?.count ?? 0;
+  pruneCache();
+  const after = (sqlite.prepare('SELECT COUNT(*) AS count FROM http_cache').get() as { count: number } | undefined)?.count ?? 0;
+  // Deleting rows leaves the pages empty, and the copy of the database that
+  // is uploaded to the store copies those empty pages too. A vacuum gives the
+  // space back.
+  try {
+    const pages = (sqlite.pragma('page_count', { simple: true }) as number) ?? 0;
+    const free = (sqlite.pragma('freelist_count', { simple: true }) as number) ?? 0;
+    if (pages > 0 && free > pages / 2) {
+      sqlite.exec('VACUUM');
+      log.info('the database was compacted', { pages, free });
+    }
+  } catch (err) {
+    log.debug('the database could not be compacted', { err: String(err) });
+  }
+  return before - after;
+}
+
 function writeCache(key: string, url: string, status: number, headers: Record<string, string>, body: string, ttlMs: number): void {
   try {
     sqlite
@@ -84,6 +126,7 @@ function writeCache(key: string, url: string, status: number, headers: Record<st
   } catch (err) {
     log.warn('cache write failed', { err: String(err) });
   }
+  pruneCache();
 }
 
 function recordUsage(options: HttpRequestOptions, status: number, latencyMs: number, cached: boolean, success: boolean, note?: string): void {
