@@ -61,9 +61,12 @@ export async function workflowPeopleDiscovery(payload: JobPayload): Promise<Work
 }
 
 /** Workflow B - enrichment of one company plus its decision makers. */
-export async function workflowEnrichCompany(payload: JobPayload): Promise<WorkflowResult> {
+export async function workflowEnrichCompany(
+  payload: JobPayload,
+  deadlineAt?: number,
+): Promise<WorkflowResult> {
   if (!payload.companyId) throw new Error('companyId is required');
-  const report = await enrichCompany(payload.companyId);
+  const report = await enrichCompany(payload.companyId, { deadlineAt });
   const contacts = db
     .select()
     .from(schema.contacts)

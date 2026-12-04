@@ -49,7 +49,10 @@ function defaultProviders(website: WebsiteProvider): EnrichmentProvider[] {
   return [new DatabaseProvider(), new ApolloProvider(), website, new WikipediaProvider()];
 }
 
-export async function enrichCompany(companyId: string): Promise<EnrichmentReport> {
+export async function enrichCompany(
+  companyId: string,
+  options: { deadlineAt?: number } = {},
+): Promise<EnrichmentReport> {
   const company = db.select().from(schema.companies).where(eq(schema.companies.id, companyId)).get();
   if (!company) throw new Error('Company not found: ' + companyId);
 
@@ -66,7 +69,7 @@ export async function enrichCompany(companyId: string): Promise<EnrichmentReport
     errors: [],
   };
 
-  const website = new WebsiteProvider();
+  const website = new WebsiteProvider({ deadlineAt: options.deadlineAt });
   const providers = defaultProviders(website);
   const waterfall = await runWaterfall('company', company, { providers });
 

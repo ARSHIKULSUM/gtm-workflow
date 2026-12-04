@@ -167,6 +167,12 @@ export class WebsiteProvider implements EnrichmentProvider {
   readonly priority = 3;
   private pages: FetchedPage[] | null = null;
   private detected: DetectedTechnology[] = [];
+  /** The moment the job runs out of time, when it has one. */
+  private readonly deadlineAt: number | null;
+
+  constructor(options: { deadlineAt?: number } = {}) {
+    this.deadlineAt = options.deadlineAt ?? null;
+  }
 
   /** Pages fetched during this enrichment run. */
   getPages(): FetchedPage[] {
@@ -185,7 +191,7 @@ export class WebsiteProvider implements EnrichmentProvider {
       return this.pages;
     }
     try {
-      const result = await crawlCompanySite(company.domain);
+      const result = await crawlCompanySite(company.domain, { deadlineAt: this.deadlineAt ?? undefined });
       this.pages = result.pages;
     } catch (err) {
       log.warn('website crawl failed', { domain: company.domain, err: String(err) });

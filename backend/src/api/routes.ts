@@ -442,18 +442,38 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/jobs/run', async (request) => {
     const body = (request.body ?? {}) as { maxJobs?: number; maxMs?: number };
     const maxJobs = Math.max(1, Math.min(body.maxJobs ?? 4, 20));
-    const maxMs = Math.max(1_000, Math.min(body.maxMs ?? 90_000, 240_000));
+    // The budget is bounded by the life of a function: a request that runs
+    // longer is killed by the platform, and the work it had done goes with it.
+    const maxMs = Math.max(1_000, Math.min(body.maxMs ?? 40_000, 45_000));
     const deadline = Date.now() + maxMs;
     let processed = 0;
     while (processed < maxJobs && Date.now() < deadline) {
       const before = countQueuedJobs();
       if (before === 0) break;
-      await tick();
+      await tick(deadline);
       const after = countQueuedJobs();
       if (after >= before) break;
       processed += before - after;
     }
-    return { processed, queued: countQueuedJobs() };
+    return { processed, queued: countQueuedJobs(), budgetMs: maxMs };
+  });
+
+  // The same drain for a scheduler, which can only ask with a GET.
+  app.get('/api/jobs/drain', async (request) => {
+    const query = request.query as { maxJobs?: string; maxMs?: string };
+    const maxJobs = Math.max(1, Math.min(Number(query.maxJobs ?? 3) || 3, 20));
+    const maxMs = Math.max(1_000, Math.min(Number(query.maxMs ?? 40_000) || 40_000, 45_000));
+    const deadline = Date.now() + maxMs;
+    let processed = 0;
+    while (processed < maxJobs && Date.now() < deadline) {
+      const before = countQueuedJobs();
+      if (before === 0) break;
+      await tick(deadline);
+      const after = countQueuedJobs();
+      if (after >= before) break;
+      processed += before - after;
+    }
+    return { processed, queued: countQueuedJobs(), budgetMs: maxMs };
   });
 
   app.post('/api/jobs/:id/retry', async (request, reply) => {

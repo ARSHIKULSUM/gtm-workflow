@@ -127,8 +127,14 @@ export interface CrawlResult {
 }
 
 /** Crawl a small, prioritised set of public pages for one company website. */
-export async function crawlCompanySite(domain: string, options: { maxPages?: number } = {}): Promise<CrawlResult> {
+export async function crawlCompanySite(
+  domain: string,
+  options: { maxPages?: number; deadlineAt?: number } = {},
+): Promise<CrawlResult> {
   const maxPages = options.maxPages ?? env.ENRICHMENT_MAX_PAGES;
+  // A job that runs out of time stops crawling. The pages it already has are
+  // still used, so a company is enriched with less instead of not at all.
+  const deadlineAt = options.deadlineAt ?? null;
   const root = 'https://' + domain;
   const pages: FetchedPage[] = [];
   let robotsBlocked = false;
@@ -159,6 +165,10 @@ export async function crawlCompanySite(domain: string, options: { maxPages?: num
 
   for (const url of ordered) {
     if (pages.length >= maxPages) break;
+    if (deadlineAt !== null && Date.now() >= deadlineAt) {
+      log.info('the crawl stopped at the deadline of the job', { domain, pages: pages.length });
+      break;
+    }
     const page = await fetchPage(url);
     if (!page) continue;
     pages.push(page);

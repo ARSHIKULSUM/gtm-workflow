@@ -15,7 +15,7 @@ import {
 
 const log = logger.child('worker');
 
-export async function runJob(type: JobType, payload: JobPayload): Promise<{
+export async function runJob(type: JobType, payload: JobPayload, deadlineAt?: number): Promise<{
   summary: string;
   details: Record<string, unknown>;
   followUps: { type: JobType; payload: JobPayload; count: number }[];
@@ -27,7 +27,7 @@ export async function runJob(type: JobType, payload: JobPayload): Promise<{
     case 'DISCOVER_PEOPLE':
       return workflowPeopleDiscovery(payload);
     case 'ENRICH_COMPANY':
-      return workflowEnrichCompany(payload);
+      return workflowEnrichCompany(payload, deadlineAt);
     case 'ENRICH_CONTACT':
       return workflowEnrichContact(payload);
     case 'QUALIFY_CONTACT':
@@ -63,7 +63,7 @@ export function scheduleStaleRecheck(): number {
   return stale.length;
 }
 
-export async function tick(): Promise<void> {
+export async function tick(deadlineAt?: number): Promise<void> {
   if (running) return;
   running = true;
   pollCount += 1;
@@ -78,10 +78,18 @@ export async function tick(): Promise<void> {
       }
     }
     for (let i = 0; i < env.WORKER_CONCURRENCY; i += 1) {
+      // A job is only claimed when there is time left for it.
+      if (deadlineAt !== undefined && Date.now() >= deadlineAt) break;
       const job = claimNextJob();
       if (!job) break;
+      // A job never runs past the end of the run, and it has its own budget
+      // so that one slow company cannot eat the whole run.
+      const jobDeadline = Math.min(
+        deadlineAt ?? Date.now() + env.ENRICHMENT_JOB_BUDGET_MS,
+        Date.now() + env.ENRICHMENT_JOB_BUDGET_MS,
+      );
       try {
-        const result = await runJob(job.type as JobType, (job.payload ?? {}) as JobPayload);
+        const result = await runJob(job.type as JobType, (job.payload ?? {}) as JobPayload, jobDeadline);
         completeJob(job.id, result as unknown as Record<string, unknown>, result.status);
         log.info('job completed', { id: job.id, type: job.type, status: result.status });
       } catch (err) {

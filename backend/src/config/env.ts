@@ -133,8 +133,16 @@ const schema = z.object({
   GOOGLE_SHEETS_CLIENT_EMAIL: optionalString,
   GOOGLE_SHEETS_PRIVATE_KEY: optionalString,
 
-  ENRICHMENT_MAX_PAGES: z.coerce.number().int().positive().default(12),
-  CRAWL_DELAY_MS: z.coerce.number().int().min(0).default(1200),
+  ENRICHMENT_MAX_PAGES: z.coerce.number().int().positive().default(8),
+  CRAWL_DELAY_MS: z.coerce.number().int().min(0).default(600),
+  /**
+   * How long one enrichment job may crawl.
+   *
+   * A serverless function lives about a minute, so a job that keeps crawling
+   * takes the whole function with it. The job stops at its deadline and uses
+   * the pages it already has.
+   */
+  ENRICHMENT_JOB_BUDGET_MS: z.coerce.number().int().positive().default(15_000),
   HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
   RESPECT_ROBOTS_TXT: boolFlag(true),
   HTTP_USER_AGENT: z.string().default('OpenGTM/0.1 (+https://github.com/opengtm)'),
