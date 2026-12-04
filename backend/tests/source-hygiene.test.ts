@@ -47,6 +47,16 @@ describe('source hygiene', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('does not import the hosted store client while the module loads', () => {
+    // The client is only needed when a hosted store is configured. A static
+    // import makes a missing package stop the whole application from
+    // starting, even for a local run that never reaches the hosted store.
+    const file = join(ROOT, 'backend/src/database/persistence.ts');
+    const content = readFileSync(file, 'utf8');
+    expect(content).not.toMatch(/^import\s+\{[^}]*createClient[^}]*\}\s+from\s+'@libsql\/client\/http'/m);
+    expect(content).toContain("await import('@libsql/client/http')");
+  });
+
   it('keeps the n8n workflow definitions valid JSON', async () => {
     const { readFileSync: read } = await import('node:fs');
     const files = walk(join(ROOT, 'workflows')).filter((file) => file.endsWith('.json'));

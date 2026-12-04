@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { gunzip, gzip } from 'node:zlib';
 import { promisify } from 'node:util';
-import { createClient, type Client } from '@libsql/client/http';
+import type { Client } from '@libsql/client/http';
 import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 
@@ -108,8 +108,17 @@ export function syncUrl(): string {
   return raw;
 }
 
-function remote(): Client {
+/**
+ * The client of the hosted store.
+ *
+ * The package is loaded on demand. It is only needed when a hosted store is
+ * configured, and a static import would make the whole application fail to
+ * start when it is missing - a local run with a plain database file would
+ * never use it, but it would still not start.
+ */
+async function remote(): Promise<Client> {
   if (!client) {
+    const { createClient } = await import('@libsql/client/http');
     client = createClient({
       url: syncUrl(),
       authToken: env.DATABASE_AUTH_TOKEN,
@@ -126,7 +135,7 @@ function remote(): Client {
  */
 async function createTable(): Promise<void> {
   if (tableReady) return;
-  await remote().execute(
+  await (await remote()).execute(
     'CREATE TABLE IF NOT EXISTS ' + SNAPSHOT_TABLE
       + ' (name TEXT PRIMARY KEY, snapshot BLOB NOT NULL, updated_at TEXT NOT NULL)',
   );
@@ -161,7 +170,7 @@ async function unpackSnapshot(bytes: Buffer): Promise<Buffer> {
 }
 
 async function insertSnapshot(packed: Buffer): Promise<void> {
-  await remote().execute({
+  await (await remote()).execute({
     sql:
       'INSERT INTO ' + SNAPSHOT_TABLE + ' (name, snapshot, updated_at) VALUES (?, ?, ?)'
       + ' ON CONFLICT(name) DO UPDATE SET snapshot = excluded.snapshot, updated_at = excluded.updated_at',
@@ -198,13 +207,17 @@ async function store(bytes: Buffer): Promise<number> {
  */
 async function readSnapshotWithTimings(timings: RestoreTimings): Promise<Buffer | null> {
   const clientStart = Date.now();
-  remote();
-  timings.clientMs = Date.now() - clientStart;
+  let store: Client;
+  try {
+    store = await remote();
+  } finally {
+    timings.clientMs = Date.now() - clientStart;
+  }
 
   const selectStart = Date.now();
   let result: { rows: unknown[] };
   try {
-    result = await remote().execute({
+    result = await store.execute({
       sql: 'SELECT snapshot FROM ' + SNAPSHOT_TABLE + ' WHERE name = ?',
       args: [SNAPSHOT_NAME],
     });
