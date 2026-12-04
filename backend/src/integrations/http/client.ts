@@ -81,9 +81,21 @@ function pruneCache(): void {
         'DELETE FROM http_cache WHERE cache_key NOT IN (SELECT cache_key FROM http_cache ORDER BY fetched_at DESC LIMIT ?)',
       )
       .run(env.HTTP_CACHE_MAX_ENTRIES);
+    // The pages that are too large to keep are dropped as well: they were
+    // stored before there was a limit, and the whole database is uploaded to
+    // the store on every write.
+    sqlite
+      .prepare('DELETE FROM http_cache WHERE LENGTH(body) > ?')
+      .run(env.HTTP_CACHE_MAX_BODY_CHARS);
   } catch (err) {
     log.debug('the cache could not be pruned', { err: String(err) });
   }
+}
+
+/** How many pages the cache holds. */
+export function countCachedPages(): number {
+  const row = sqlite.prepare('SELECT COUNT(*) AS count FROM http_cache').get() as { count: number } | undefined;
+  return row?.count ?? 0;
 }
 
 /** Drop the pages that are not needed any more, so a snapshot stays small. */

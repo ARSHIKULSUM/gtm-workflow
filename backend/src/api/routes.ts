@@ -13,6 +13,7 @@ import { enrichCompany, enrichContact } from '../modules/enrichment/enrichment.j
 import { discoverCompanies } from '../modules/discovery/company-discovery.js';
 import { discoverPeople } from '../modules/discovery/people-discovery.js';
 import { countQueuedJobs, dedupeQueuedJobs, enqueueJob, listJobs, retryJob } from '../workers/queue.js';
+import { countCachedPages, pruneHttpCache } from '../integrations/http/client.js';
 import { tick } from '../workers/worker.js';
 import { verifyEmail } from '../integrations/email-verification/verifier.js';
 import { newId } from '../utils/ids.js';
@@ -464,6 +465,13 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/jobs/dedupe', async () => {
     const result = dedupeQueuedJobs();
     return { ...result, queued: countQueuedJobs() };
+  });
+
+  // Drop the cached pages that are not needed any more, so the snapshot that
+  // is uploaded on every write stays small.
+  app.post('/api/cache/prune', async () => {
+    const dropped = pruneHttpCache();
+    return { dropped, remaining: countCachedPages() };
   });
 
   // The same drain for a scheduler, which can only ask with a GET.
