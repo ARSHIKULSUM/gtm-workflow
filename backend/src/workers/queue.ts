@@ -102,6 +102,15 @@ export function retryJob(id: string): boolean {
   return res.changes > 0;
 }
 
+/** How many jobs are waiting to be run. */
+export function countQueuedJobs(): number {
+  return db
+    .select()
+    .from(schema.workflowJobs)
+    .where(inArray(schema.workflowJobs.status, ['pending', 'processing']))
+    .all().length;
+}
+
 export function listJobs(limit = 50): typeof schema.workflowJobs.$inferSelect[] {
   return db.select().from(schema.workflowJobs).orderBy(desc(schema.workflowJobs.createdAt)).limit(limit).all();
 }

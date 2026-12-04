@@ -9,6 +9,7 @@ export default function JobsPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const load = async (): Promise<void> => {
     try {
@@ -45,6 +46,25 @@ export default function JobsPage() {
     }
   };
 
+  // On a deployment the background worker is off, so the jobs that a
+  // discovery run queued are run here instead.
+  const runQueued = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await apiSend<{ processed: number; queued: number }>('/api/jobs/run', 'POST', {
+        maxJobs: 4,
+        maxMs: 90_000,
+      });
+      setMessage('Ran ' + data.processed + ' job(s). ' + data.queued + ' still queued.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex items-start justify-between">
@@ -52,7 +72,12 @@ export default function JobsPage() {
           <h1 className="text-xl font-semibold text-ink-900">Workflow jobs</h1>
           <p className="mt-1 text-sm text-ink-500">Background pipeline runs with status, attempts and manual retry.</p>
         </div>
-        <button className="btn-secondary" onClick={recheck}>Schedule re-check of stale records</button>
+        <div className="flex gap-2">
+          <button className="btn-secondary" onClick={runQueued} disabled={busy}>
+            {busy ? 'Running...' : 'Run queued jobs'}
+          </button>
+          <button className="btn-secondary" onClick={recheck}>Schedule re-check of stale records</button>
+        </div>
       </div>
       {message ? <div className="rounded-md border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{message}</div> : null}
       {error ? <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}

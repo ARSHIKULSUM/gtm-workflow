@@ -12,7 +12,8 @@ import { qualifyContact } from '../modules/qualification/qualification.js';
 import { enrichCompany, enrichContact } from '../modules/enrichment/enrichment.js';
 import { discoverCompanies } from '../modules/discovery/company-discovery.js';
 import { discoverPeople } from '../modules/discovery/people-discovery.js';
-import { enqueueJob, listJobs, retryJob } from '../workers/queue.js';
+import { countQueuedJobs, enqueueJob, listJobs, retryJob } from '../workers/queue.js';
+import { tick } from '../workers/worker.js';
 import { verifyEmail } from '../integrations/email-verification/verifier.js';
 import { newId } from '../utils/ids.js';
 import { isSuppressed } from '../modules/suppression/suppression.js';
@@ -427,6 +428,26 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/jobs', async (request) => {
     const query = request.query as Record<string, string>;
     return { jobs: listJobs(query.limit ? Number(query.limit) : 50) };
+  });
+
+  // The background worker is off in a function, so the queue is drained here.
+  // A discovery run leaves one pipeline job per company behind, and without
+  // this they would sit in the queue for ever on a deployment.
+  app.post('/api/jobs/run', async (request) => {
+    const body = (request.body ?? {}) as { maxJobs?: number; maxMs?: number };
+    const maxJobs = Math.max(1, Math.min(body.maxJobs ?? 4, 20));
+    const maxMs = Math.max(1_000, Math.min(body.maxMs ?? 90_000, 240_000));
+    const deadline = Date.now() + maxMs;
+    let processed = 0;
+    while (processed < maxJobs && Date.now() < deadline) {
+      const before = countQueuedJobs();
+      if (before === 0) break;
+      await tick();
+      const after = countQueuedJobs();
+      if (after >= before) break;
+      processed += before - after;
+    }
+    return { processed, queued: countQueuedJobs() };
   });
 
   app.post('/api/jobs/:id/retry', async (request, reply) => {
