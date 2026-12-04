@@ -228,6 +228,42 @@ export function extractPeopleFromHtml(html: string, sourceUrl: string): Discover
     const node = $(el);
     const headings = node.find('h1, h2, h3, h4, h5, h6');
     if (headings.length > 1) return;
+
+    // A table row holds several people: a name in one cell, a role in the
+    // next. Read as one block the row becomes one person whose title is the
+    // rest of the row, so the cells are read one by one.
+    if (node.is('tr')) {
+      const cells = node
+        .find('td, th')
+        .map((_, cell) => $(cell).text().replace(/\s+/g, ' ').trim())
+        .get()
+        .filter(Boolean);
+      for (let index = 0; index < cells.length; index += 1) {
+        const candidate = cells[index] ?? '';
+        if (!looksLikeName(candidate)) continue;
+        if (nameLooksLikeLabel(candidate) || nameLooksLikeNavigation(candidate)) continue;
+        let title: string | null = null;
+        for (let next = index + 1; next < cells.length && next <= index + 2; next += 1) {
+          const text = cells[next] ?? '';
+          if (isTitleish(text) && text.split(/\s+/).length <= 8) {
+            title = text;
+            break;
+          }
+        }
+        if (!title) continue;
+        const mailto = node.find('a[href^="mailto:"]').first().attr('href') || null;
+        const profile = node.find('a[href*="linkedin.com"]').first().attr('href') || null;
+        push(
+          candidate,
+          title,
+          mailto ? mailto.replace(/^mailto:/i, '').split('?')[0].trim().toLowerCase() : null,
+          null,
+          profile,
+        );
+      }
+      return;
+    }
+
     const text = node.text().replace(/\s+/g, ' ').trim();
     if (!text || text.length > 400) return;
     if (!isTitleish(text)) return;
@@ -251,6 +287,9 @@ export function extractPeopleFromHtml(html: string, sourceUrl: string): Discover
           .replace(/^[\s|,;:–—\u2014-]+/, '')
           .trim()
           .slice(0, 120);
+        // A job title is a few words. More than that is the prose around it.
+        const words = title.split(/\s+/).filter(Boolean);
+        if (words.length > 10) title = words.slice(0, 10).join(' ');
       }
     }
     if (!name || !title) return;
