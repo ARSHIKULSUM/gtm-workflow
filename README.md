@@ -23,7 +23,7 @@ can always answer "where did this come from?".
 | Capability | Implementation |
 |---|---|
 | ICP configuration | Full CRUD with company, contact and buying-signal criteria stored in SQLite |
-| Company discovery | Wikidata (MediaWiki API), Wikipedia (categories + search + infobox), Apollo (optional), Apify Google Maps Actor (optional, opt-in) |
+| Company discovery | Free job boards (Remote OK, Jobicy, Hacker News hiring threads), Wikidata (MediaWiki API), Wikipedia (categories + search + infobox), Apollo (optional), Apify Google Maps Actor (optional, opt-in) |
 | Decision-maker discovery | Company team/leadership pages, Wikipedia infobox key people, Apollo (optional), Apify LinkedIn Actor (optional, opt-in and labelled) |
 | Waterfall enrichment | Per-field provider chain, evidence tracking, conflict detection, no silent overwrites |
 | Website enrichment | Cheerio parsing of homepage, about, team, careers, pricing, contact pages |
@@ -227,6 +227,8 @@ rules hold everywhere in Part 2:
 
 The system is fully functional with **no API keys**. Public, key-free sources are used by default:
 
+- Free job boards: Remote OK, Jobicy and the monthly Hacker News "who is hiring" threads, which
+  name the companies that hire now and the revenue roles they open
 - Wikipedia and Wikidata MediaWiki APIs (company articles, infobox data, leadership)
 - Public company websites (about, team, careers, contact pages, blog, newsroom)
 - DNS and MX lookups through Node.js
@@ -298,8 +300,8 @@ opengtm/
       api/            Fastify routes
       modules/        icp, discovery, enrichment, verification, qualification, dedupe,
                       product, research, signals, outreach, dashboard
-      integrations/   wikidata, wikipedia, apollo, hunter, minimax, website, tech, dns,
-                      apify (optional), research (website, tavily, exa, firecrawl)
+      integrations/   wikidata, wikipedia, jobboards, apollo, hunter, minimax, website,
+                      tech, dns, apify (optional), research (website, tavily, exa, firecrawl)
       workers/        job queue, workflows A-E, worker loop
       database/       Drizzle schema and client
     database/         SQL migrations applied by the backend

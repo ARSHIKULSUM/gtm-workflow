@@ -7,6 +7,17 @@ import { normalizeDomain } from '../../utils/domain.js';
 import { searchCompaniesOnApollo, isApolloAvailable } from '../../integrations/apollo/apollo.js';
 import { discoverCompaniesOnWikidata } from '../../integrations/wikidata/wikidata.js';
 import { discoverCompaniesOnWikipedia } from '../../integrations/wikipedia/wikipedia.js';
+import { discoverCompaniesOnJobBoards } from '../../integrations/jobboards/index.js';
+import type { JobBoardHiringSignal } from '../../integrations/jobboards/types.js';
+import {
+  confidenceFor,
+  evidenceQualityFor,
+  hiringCandidate,
+  interpretationFor,
+  priorityFor,
+  recencyScoreFor,
+  relevanceFor,
+} from '../signals/detector.js';
 import { discoverCompaniesOnGoogleMaps } from '../../integrations/apify/maps.js';
 import { discoverCompaniesOnLinkedin, mapLinkedinCompanyToCompany } from '../../integrations/apify/linkedin.js';
 import { toErrorMessage } from '../../utils/errors.js';
@@ -32,6 +43,8 @@ export interface DiscoveryReport {
   apifyRuns: { provider: string; units: number; estimatedUsd: number; actualUsd: number | null }[];
   estimatedCostUsd: number;
   actualCostUsd: number;
+  /** What the free job boards contributed. */
+  jobBoards?: { postings: number; companies: number; withDomain: number; revenueCompanies: number; boards: string[] };
 }
 
 function matchesExclusions(company: DiscoveredCompany, excludedIndustries: string[], excludedTypes: string[]): boolean {
@@ -73,6 +86,84 @@ function dedupeRaw(results: DiscoveredCompany[]): DiscoveredCompany[] {
     byKey.set(key, merged);
   }
   return [...byKey.values()];
+}
+
+/**
+ * The hiring signal of a company that opens a revenue-facing role.
+ *
+ * The signal is kept with the posting that produced it, so a reviewer can
+ * open it. A posting that was already stored for the company is not counted
+ * twice.
+ */
+function recordHiringSignal(
+  companyId: string,
+  companyName: string,
+  signals: JobBoardHiringSignal[],
+  icp: { departments?: string[] | null; targetJobTitles?: string[] | null; technologies?: string[] | null },
+): void {
+  const signal = signals.find(
+    (candidate) => normalizeCompanyName(candidate.companyName) === normalizeCompanyName(companyName),
+  );
+  if (!signal) return;
+  const known = db
+    .select()
+    .from(schema.buyingSignals)
+    .where(eq(schema.buyingSignals.companyId, companyId))
+    .all()
+    .find((row) => row.sourceUrl === signal.url && row.status !== 'superseded');
+  if (known) return;
+
+  const candidate = hiringCandidate(
+    [{ title: signal.roles.join(', '), url: signal.url, publishedAt: signal.publishedAt }],
+    1,
+  );
+  if (!candidate) return;
+
+  const context = {
+    targetDepartments: icp.departments ?? [],
+    targetTitles: icp.targetJobTitles ?? [],
+    targetTechnologies: icp.technologies ?? [],
+    detectedTechnologies: [] as string[],
+  };
+  const relevance = relevanceFor(candidate, context);
+  const recency = recencyScoreFor(candidate.publishedAt);
+  const evidenceQuality = evidenceQualityFor({
+    provider: signal.source,
+    sourceType: 'job',
+    title: candidate.sourceTitle,
+    url: candidate.sourceUrl,
+    publishedAt: candidate.publishedAt,
+    snippet: candidate.evidence,
+    relevance: 0.7,
+    isPersonLevel: false,
+  });
+  const now = new Date().toISOString();
+  db.insert(schema.buyingSignals)
+    .values({
+      id: newId('sig'),
+      companyId,
+      contactId: null,
+      reportId: null,
+      signalType: candidate.signalType,
+      title: candidate.title,
+      description: candidate.description,
+      evidence: candidate.evidence,
+      sourceUrl: candidate.sourceUrl,
+      sourceTitle: candidate.sourceTitle,
+      publishedAt: candidate.publishedAt,
+      discoveredAt: now,
+      interpretation: interpretationFor(candidate),
+      relevanceScore: relevance,
+      recencyScore: recency,
+      evidenceQuality,
+      confidence: confidenceFor(relevance, recency, evidenceQuality),
+      priorityScore: priorityFor(relevance, recency, evidenceQuality),
+      status: 'new',
+      aiStatus: 'not_requested',
+      createdAt: now,
+    })
+    .run();
+  log.info('hiring signal recorded', { companyId, roles: signal.roles.length, source: signal.source });
 }
 
 export interface CompanyDiscoveryOptions {
@@ -134,6 +225,20 @@ export async function discoverCompanies(options: CompanyDiscoveryOptions): Promi
   } catch (err) {
     log.warn('wikipedia discovery failed', { err: String(err) });
     report.errors.push('wikipedia: ' + String(err));
+  }
+
+  // Free job boards: companies that are hiring now. Every board needs no key
+  // and every posting names the company that hires.
+  let hiringSignals: JobBoardHiringSignal[] = [];
+  try {
+    const boardResult = await discoverCompaniesOnJobBoards(criteria, options.count);
+    raw.push(...boardResult.companies);
+    hiringSignals = boardResult.hiringSignals;
+    if (boardResult.companies.length) report.providers.push('job_boards');
+    report.jobBoards = boardResult.stats;
+  } catch (err) {
+    log.warn('job board discovery failed', { err: String(err) });
+    report.errors.push('job_boards: ' + String(err));
   }
 
   const requestedProviders = new Set(
@@ -271,6 +376,9 @@ export async function discoverCompanies(options: CompanyDiscoveryOptions): Promi
       );
     } else {
       report.skipped += 1;
+    }
+    if (decision.action !== 'skipped') {
+      recordHiringSignal(decision.id, company.name, hiringSignals, icp);
     }
   }
 

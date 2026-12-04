@@ -1,4 +1,7 @@
 import type { ResearchSourceItem } from '../../integrations/research/types.js';
+import { isRevenueRole } from '../../integrations/roles.js';
+
+export { isRevenueRole };
 
 /**
  * Buying signal detection engine (Part 2, section 17).
@@ -38,11 +41,6 @@ export interface SignalContext {
   detectedTechnologies: string[];
 }
 
-const REVENUE_DEPARTMENTS = [
-  'sales', 'marketing', 'revenue', 'revops', 'revenue operations', 'business development',
-  'customer success', 'partnerships', 'demand generation', 'sdr', 'account executive',
-];
-
 const FUNDING_PATTERN = /\b(raised|raises|raising|funding round|seed round|pre-seed|series [a-e]|investment|invested in|secured funding|valuation)\b/i;
 const LEADERSHIP_PATTERN = /\b(joins|joined|joining|appointed|appointed as|named (as|to)|steps down|new (ceo|cro|cto|cfo|coo|cmo|cpo|chief|vp|vice president)|hires as|welcome)\b/i;
 const EXPANSION_PATTERN = /\b(expanding to|expands into|expansion into|new market|opening (an )?office|enter(ing)? (the )?[a-z ]{3,20} market|launch(es|ing)? in|international expansion|global expansion|new region)\b/i;
@@ -56,11 +54,6 @@ function matchesAny(haystack: string, needles: string[]): boolean {
   if (!needles.length) return false;
   const lower = haystack.toLowerCase();
   return needles.some((needle) => needle && lower.includes(needle.toLowerCase()));
-}
-
-function isRevenueRole(value: string): boolean {
-  const lower = value.toLowerCase();
-  return REVENUE_DEPARTMENTS.some((department) => lower.includes(department));
 }
 
 function sentenceAround(text: string, pattern: RegExp): string | null {
@@ -113,22 +106,12 @@ export function detectSignals(sources: ResearchSourceItem[], context: SignalCont
   // ---- Signal 1: hiring expansion -----------------------------------------
   const jobs = sources.filter((source) => source.sourceType === 'job');
   const revenueJobs = jobs.filter((job) => isRevenueRole((job.title ?? '') + ' ' + (job.snippet ?? '')));
-  if (revenueJobs.length >= 2) {
-    const titles = [...new Set(revenueJobs.map((job) => job.title ?? '').filter(Boolean))].slice(0, 6);
-    candidates.push({
-      signalType: 'hiring_expansion',
-      title: 'Hiring ' + revenueJobs.length + ' revenue-facing roles',
-      description:
-        'The company publishes ' +
-        revenueJobs.length +
-        ' open revenue-facing positions' +
-        (titles.length ? ' (' + titles.join(', ') + ')' : '') +
-        '.',
-      evidence: titles.length ? 'Open positions: ' + titles.join('; ') : 'Open revenue-facing positions found on the careers pages.',
-      sourceUrl: revenueJobs[0]!.url,
-      sourceTitle: revenueJobs[0]!.title,
-      publishedAt: revenueJobs[0]!.publishedAt,
-    });
+  const hiring = hiringCandidate(
+    revenueJobs.map((job) => ({ title: job.title ?? null, url: job.url, publishedAt: job.publishedAt })),
+    2,
+  );
+  if (hiring) {
+    candidates.push(hiring);
   } else {
     const hiringNews = sources.find(
       (source) => source.sourceType === 'news' || source.sourceType === 'blog'
@@ -235,6 +218,42 @@ export function detectSignals(sources: ResearchSourceItem[], context: SignalCont
   }
 
   return candidates;
+}
+
+/** A job posting of a company that is hiring. */
+export interface HiringJob {
+  title: string | null;
+  url: string;
+  publishedAt: string | null;
+}
+
+/**
+ * The hiring signal of a company that opens revenue-facing roles.
+ *
+ * The signal is a hypothesis, never a confirmed pain point: the company may
+ * be growing its revenue organisation and need supporting processes.
+ */
+export function hiringCandidate(jobs: HiringJob[], minRoles = 1): SignalCandidate | null {
+  if (jobs.length < minRoles) return null;
+  const first = jobs[0];
+  if (!first) return null;
+  const count = jobs.length;
+  const titles = [...new Set(jobs.map((job) => job.title ?? '').filter(Boolean))].slice(0, 6);
+  return {
+    signalType: 'hiring_expansion',
+    title: 'Hiring ' + count + ' revenue-facing ' + (count === 1 ? 'role' : 'roles'),
+    description:
+      'The company publishes ' +
+      count +
+      ' open revenue-facing position' +
+      (count === 1 ? '' : 's') +
+      (titles.length ? ' (' + titles.join(', ') + ')' : '') +
+      '.',
+    evidence: titles.length ? 'Open positions: ' + titles.join('; ') : 'Open revenue-facing positions found on the careers pages.',
+    sourceUrl: first.url,
+    sourceTitle: first.title,
+    publishedAt: first.publishedAt,
+  };
 }
 
 /** Relevance of a signal for the product that is being sold. */

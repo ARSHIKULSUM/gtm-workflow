@@ -5,7 +5,10 @@
 | Provider | Key | Cost | Used for | If the key is missing |
 |---|---|---|---|---|
 | Wikipedia MediaWiki API | none | free | company discovery, infobox data (industry, employees, website), key people | discovery falls back to Wikidata and search |
-| Wikidata MediaWiki API | none | free | company discovery by country and industry | that provider is skipped |
+| Wikidata MediaWiki API | none | free | company discovery by country and industry, official website and employee count of a known company | that provider is skipped |
+| Remote OK job board | none | free | company discovery from postings, hiring signal for revenue roles | - (always on) |
+| Jobicy job board | none | free | company discovery from postings, hiring signal for revenue roles | - (always on) |
+| Hacker News "who is hiring" | none | free | company discovery from the monthly hiring threads | - (always on) |
 | Company websites | none | free | descriptions, careers page, team pages, emails, phones, technology detection | fields stay `null` |
 | Company website research crawler | none | free | Part 2 research: blog, newsroom, careers, team pages | - (always on) |
 | Wappalyzer (local database) | none | free | technology detection with categories | signature rules still detect the common tools |
@@ -19,6 +22,32 @@
 | OpenCorporates | `OPENCORPORATES_API_KEY` | optional | registry lookups | not used |
 | Apify - Google Maps Actor | `APIFY_TOKEN` | $0.70 per 1,000 places | company discovery from local business listings | provider skipped |
 | Apify - LinkedIn Actor | `APIFY_TOKEN` + `APIFY_LINKEDIN_ENABLED` | $2.80 per 1,000 profiles | company pages and decision-maker profiles | provider skipped |
+
+## The free job boards
+
+Three job boards that need no key are part of the default discovery chain:
+
+| Board | Source id | What it returns |
+|---|---|---|
+| Remote OK | `job_board_remoteok` | about 100 postings with the company, the role, the date and the text |
+| Jobicy | `job_board_jobicy` | postings with the company, the role, the place and the date |
+| Hacker News | `job_board_hn` | the monthly "Ask HN: Who is hiring" threads, one line per company |
+
+A posting names the company that hires, so the boards find real companies that are hiring now.
+A company that opens a revenue-facing role (sales, marketing, growth, revenue, partnerships)
+also produces a `hiring_expansion` buying signal that keeps the posting as its evidence.
+
+The domain of a company is only stored when it can be shown:
+
+1. a link of the posting whose name carries the name of the company (`about.gitlab.com` becomes
+   `gitlab.com`),
+2. the slug of the applicant tracking system, confirmed by the title of the page it points at
+   (`jobs.lever.co/acme` becomes `acme.com` when the page names Acme),
+3. the official website that Wikidata knows for the company, which also brings the employee count.
+
+A board whose robots.txt disallows its API is not used: Remotive disallows `/api/*`, so it is left
+alone. The budget of the provider is `JOB_BOARD_BUDGET_MS`, `JOB_BOARD_MAX_VERIFICATIONS` and
+`JOB_BOARD_MAX_LOOKUPS`, because a serverless function has to finish in time.
 
 ## Part 2 research providers
 

@@ -139,6 +139,13 @@ const schema = z.object({
   RESPECT_ROBOTS_TXT: boolFlag(true),
   HTTP_USER_AGENT: z.string().default('OpenGTM/0.1 (+https://github.com/opengtm)'),
 
+  /** How long the free job board provider may run. */
+  JOB_BOARD_BUDGET_MS: z.coerce.number().int().positive().default(25_000),
+  /** How many domains the provider may confirm by fetching the page of the company. */
+  JOB_BOARD_MAX_VERIFICATIONS: z.coerce.number().int().positive().default(12),
+  /** How many companies the provider may look up on Wikidata. */
+  JOB_BOARD_MAX_LOOKUPS: z.coerce.number().int().positive().default(15),
+
   // A serverless function is not a long-lived process, so the polling worker
   // stays off there and the explicit /api/.../run endpoints are used instead.
   WORKER_ENABLED: boolFlag(!isServerless),
