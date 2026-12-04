@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { apiGet, apiSend, listToCsv } from '../../lib/api';
+import { apiGet, apiSend, splitCsv } from '../../lib/api';
 import type { ApifyEstimate, IcpProfile } from '../../lib/types';
 
 const PAID_PROVIDERS = [
@@ -94,16 +94,16 @@ export default function IcpListPage() {
         companyStage: form.companyStage.trim() || null,
         fundingStage: form.fundingStage.trim() || null,
         businessModel: form.businessModel.trim() || null,
-        technologies: listToCsv(form.technologies.split(',')),
-        keywords: listToCsv(form.keywords.split(',')),
-        excludedIndustries: listToCsv(form.excludedIndustries.split(',')),
-        excludedCompanyTypes: listToCsv(form.excludedCompanyTypes.split(',')),
-        targetJobTitles: listToCsv(form.targetJobTitles.split(',')),
-        seniorityLevels: listToCsv(form.seniorityLevels.split(',')),
-        departments: listToCsv(form.departments.split(',')),
-        decisionMakerTypes: listToCsv(form.decisionMakerTypes.split(',')),
+        technologies: splitCsv(form.technologies),
+        keywords: splitCsv(form.keywords),
+        excludedIndustries: splitCsv(form.excludedIndustries),
+        excludedCompanyTypes: splitCsv(form.excludedCompanyTypes),
+        targetJobTitles: splitCsv(form.targetJobTitles),
+        seniorityLevels: splitCsv(form.seniorityLevels),
+        departments: splitCsv(form.departments),
+        decisionMakerTypes: splitCsv(form.decisionMakerTypes),
         contactLocation: form.contactLocation.trim() || null,
-        excludedJobTitles: listToCsv(form.excludedJobTitles.split(',')),
+        excludedJobTitles: splitCsv(form.excludedJobTitles),
         buyingSignals: form.buyingSignals,
       });
       setForm(EMPTY_FORM);

@@ -44,6 +44,14 @@ export async function apiSend<T>(path: string, method: 'POST' | 'PATCH' | 'DELET
   }
 }
 
-export function listToCsv(values: string[]): string {
-  return values.map((value) => value.trim()).filter(Boolean).join(', ');
+/**
+ * Split a comma separated text field into a list.
+ *
+ * The list fields of the ICP profile and the product profile are arrays
+ * everywhere else: in the API, in the database and in the type definitions.
+ * The form keeps them in one text field, so this turns "VP of Sales, Head of
+ * Sales" back into ["VP of Sales", "Head of Sales"] before it is sent.
+ */
+export function splitCsv(value: string): string[] {
+  return value.split(',').map((item) => item.trim()).filter(Boolean);
 }

@@ -4,6 +4,50 @@ import { newId } from '../../utils/ids.js';
 import { env } from '../../config/env.js';
 import type { IcpSearchCriteria } from '../../integrations/types.js';
 
+/**
+ * A list field accepts an array, or a comma separated string.
+ *
+ * The API accepts whatever the caller sends, so a list field can arrive as a
+ * single string. Without normalising it the string is stored as a JSON
+ * string: the dashboard then calls .join() on it and the page crashes, and
+ * the qualification spreads it into single characters.
+ */
+export type ListInput = string[] | string | null | undefined;
+
+const LIST_FIELDS = [
+  'technologies',
+  'keywords',
+  'excludedIndustries',
+  'excludedCompanyTypes',
+  'targetJobTitles',
+  'seniorityLevels',
+  'departments',
+  'decisionMakerTypes',
+  'excludedJobTitles',
+  'buyingSignals',
+] as const;
+
+/**
+ * Normalise a list field into a real list.
+ *
+ * A string is split on the comma, because the only string form in practice is
+ * the comma separated text the dashboard form sends.
+ */
+function toList(value: ListInput): string[] {
+  if (value === null || value === undefined) return [];
+  const items = Array.isArray(value) ? value : String(value).split(',');
+  return items.map((item) => String(item ?? '').trim()).filter(Boolean);
+}
+
+/** Coerce the list fields of a stored record back into real arrays. */
+function normalizeIcp(record: typeof schema.icpProfiles.$inferSelect): typeof schema.icpProfiles.$inferSelect {
+  const fixed = { ...record } as Record<string, unknown>;
+  for (const key of LIST_FIELDS) {
+    fixed[key] = toList(fixed[key] as ListInput);
+  }
+  return fixed as unknown as typeof schema.icpProfiles.$inferSelect;
+}
+
 export interface IcpInput {
   name: string;
   description?: string | null;
@@ -19,17 +63,17 @@ export interface IcpInput {
   companyStage?: string | null;
   fundingStage?: string | null;
   businessModel?: string | null;
-  technologies?: string[];
-  keywords?: string[];
-  excludedIndustries?: string[];
-  excludedCompanyTypes?: string[];
-  targetJobTitles?: string[];
-  seniorityLevels?: string[];
-  departments?: string[];
-  decisionMakerTypes?: string[];
+  technologies?: ListInput;
+  keywords?: ListInput;
+  excludedIndustries?: ListInput;
+  excludedCompanyTypes?: ListInput;
+  targetJobTitles?: ListInput;
+  seniorityLevels?: ListInput;
+  departments?: ListInput;
+  decisionMakerTypes?: ListInput;
   contactLocation?: string | null;
-  excludedJobTitles?: string[];
-  buyingSignals?: string[];
+  excludedJobTitles?: ListInput;
+  buyingSignals?: ListInput;
   weights?: Record<string, number>;
   /** Only one profile should be active at a time. */
   isActive?: boolean;
@@ -67,17 +111,17 @@ export function createIcp(input: IcpInput): typeof schema.icpProfiles.$inferSele
       companyStage: input.companyStage ?? null,
       fundingStage: input.fundingStage ?? null,
       businessModel: input.businessModel ?? null,
-      technologies: input.technologies ?? [],
-      keywords: input.keywords ?? [],
-      excludedIndustries: input.excludedIndustries ?? [],
-      excludedCompanyTypes: input.excludedCompanyTypes ?? [],
-      targetJobTitles: input.targetJobTitles ?? [],
-      seniorityLevels: input.seniorityLevels ?? [],
-      departments: input.departments ?? [],
-      decisionMakerTypes: input.decisionMakerTypes ?? [],
+      technologies: toList(input.technologies),
+      keywords: toList(input.keywords),
+      excludedIndustries: toList(input.excludedIndustries),
+      excludedCompanyTypes: toList(input.excludedCompanyTypes),
+      targetJobTitles: toList(input.targetJobTitles),
+      seniorityLevels: toList(input.seniorityLevels),
+      departments: toList(input.departments),
+      decisionMakerTypes: toList(input.decisionMakerTypes),
       contactLocation: input.contactLocation ?? null,
-      excludedJobTitles: input.excludedJobTitles ?? [],
-      buyingSignals: input.buyingSignals ?? [],
+      excludedJobTitles: toList(input.excludedJobTitles),
+      buyingSignals: toList(input.buyingSignals),
       weights: { ...defaultWeights(), ...(input.weights ?? {}) },
       isActive: true,
       createdAt: now,
@@ -88,11 +132,17 @@ export function createIcp(input: IcpInput): typeof schema.icpProfiles.$inferSele
 }
 
 export function getIcp(id: string): typeof schema.icpProfiles.$inferSelect | undefined {
-  return db.select().from(schema.icpProfiles).where(eq(schema.icpProfiles.id, id)).get();
+  const record = db.select().from(schema.icpProfiles).where(eq(schema.icpProfiles.id, id)).get();
+  return record ? normalizeIcp(record) : undefined;
 }
 
 export function listIcps(): typeof schema.icpProfiles.$inferSelect[] {
-  return db.select().from(schema.icpProfiles).orderBy(asc(schema.icpProfiles.createdAt)).all();
+  return db
+    .select()
+    .from(schema.icpProfiles)
+    .orderBy(asc(schema.icpProfiles.createdAt))
+    .all()
+    .map(normalizeIcp);
 }
 
 export function updateIcp(id: string, input: Partial<IcpInput>): typeof schema.icpProfiles.$inferSelect | undefined {
@@ -105,7 +155,7 @@ export function updateIcp(id: string, input: Partial<IcpInput>): typeof schema.i
       continue;
     }
     if (value === undefined) continue;
-    patch[key] = value;
+    patch[key] = (LIST_FIELDS as readonly string[]).includes(key) ? toList(value as ListInput) : value;
   }
   db.update(schema.icpProfiles).set(patch as never).where(eq(schema.icpProfiles.id, id)).run();
   return getIcp(id);
@@ -125,9 +175,9 @@ export function toSearchCriteria(icp: typeof schema.icpProfiles.$inferSelect): I
     city: icp.city,
     employeeMin: icp.employeeMin,
     employeeMax: icp.employeeMax,
-    keywords: icp.keywords ?? [],
-    technologies: icp.technologies ?? [],
-    excludedIndustries: icp.excludedIndustries ?? [],
-    excludedCompanyTypes: icp.excludedCompanyTypes ?? [],
+    keywords: toList(icp.keywords),
+    technologies: toList(icp.technologies),
+    excludedIndustries: toList(icp.excludedIndustries),
+    excludedCompanyTypes: toList(icp.excludedCompanyTypes),
   };
 }

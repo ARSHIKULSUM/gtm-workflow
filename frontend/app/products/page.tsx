@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { apiGet, apiSend, listToCsv } from '../../lib/api';
+import { apiGet, apiSend, splitCsv } from '../../lib/api';
 import type { ProductProfile } from '../../lib/types';
 
 const EMPTY = {
@@ -52,12 +52,12 @@ export default function ProductsPage() {
         name: form.name.trim(),
         description: form.description.trim() || null,
         targetCustomer: form.targetCustomer.trim() || null,
-        useCases: listToCsv(form.useCases.split(',')),
-        problemsSolved: listToCsv(form.problemsSolved.split(',')),
-        keyBenefits: listToCsv(form.keyBenefits.split(',')),
-        differentiators: listToCsv(form.differentiators.split(',')),
-        features: listToCsv(form.features.split(',')),
-        caseStudies: listToCsv(form.caseStudies.split(',')),
+        useCases: splitCsv(form.useCases),
+        problemsSolved: splitCsv(form.problemsSolved),
+        keyBenefits: splitCsv(form.keyBenefits),
+        differentiators: splitCsv(form.differentiators),
+        features: splitCsv(form.features),
+        caseStudies: splitCsv(form.caseStudies),
         valueProposition: form.valueProposition.trim() || null,
         preferredCta: form.preferredCta.trim() || null,
         brandVoice: form.brandVoice.trim() || null,
