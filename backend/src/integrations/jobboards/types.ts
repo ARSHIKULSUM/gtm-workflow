@@ -35,12 +35,11 @@ export interface JobBoardCompany {
   sourceUrl: string | null;
 }
 
-/** A company that is hiring a revenue-facing role. */
+/** A company that is hiring revenue-facing roles. */
 export interface JobBoardHiringSignal {
   companyName: string;
-  roles: string[];
-  url: string;
-  publishedAt: string | null;
+  /** Every revenue-facing role, with the posting that proves it. */
+  roles: { title: string; url: string; publishedAt: string | null }[];
   source: string;
 }
 

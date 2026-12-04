@@ -105,18 +105,19 @@ function recordHiringSignal(
     (candidate) => normalizeCompanyName(candidate.companyName) === normalizeCompanyName(companyName),
   );
   if (!signal) return;
+  const jobs = signal.roles
+    .filter((role) => role.title && role.url)
+    .map((role) => ({ title: role.title, url: role.url, publishedAt: role.publishedAt }));
+  if (!jobs.length) return;
   const known = db
     .select()
     .from(schema.buyingSignals)
     .where(eq(schema.buyingSignals.companyId, companyId))
     .all()
-    .find((row) => row.sourceUrl === signal.url && row.status !== 'superseded');
+    .find((row) => row.sourceUrl === jobs[0]?.url && row.status !== 'superseded');
   if (known) return;
 
-  const candidate = hiringCandidate(
-    [{ title: signal.roles.join(', '), url: signal.url, publishedAt: signal.publishedAt }],
-    1,
-  );
+  const candidate = hiringCandidate(jobs, 1);
   if (!candidate) return;
 
   const context = {
@@ -163,7 +164,7 @@ function recordHiringSignal(
       createdAt: now,
     })
     .run();
-  log.info('hiring signal recorded', { companyId, roles: signal.roles.length, source: signal.source });
+  log.info('hiring signal recorded', { companyId, roles: jobs.length, source: signal.source });
 }
 
 /**

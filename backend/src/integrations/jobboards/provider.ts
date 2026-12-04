@@ -199,12 +199,16 @@ export async function discoverCompaniesOnJobBoards(
     });
 
     if (item.revenueRoles.length) {
-      const firstRevenue = item.postings.find((posting) => isRevenueRole(posting.role ?? ''));
+      const roles = item.postings
+        .filter((posting) => isRevenueRole(posting.role ?? ''))
+        .map((posting) => ({
+          title: (posting.role ?? '').trim(),
+          url: posting.url,
+          publishedAt: posting.publishedAt,
+        }));
       hiringSignals.push({
         companyName: item.name,
-        roles: item.revenueRoles,
-        url: firstRevenue?.url ?? item.sourceUrl ?? 'https://remoteok.com/remote-jobs',
-        publishedAt: firstRevenue?.publishedAt ?? null,
+        roles,
         source: item.source,
       });
     }
