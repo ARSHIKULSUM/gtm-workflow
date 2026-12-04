@@ -1,7 +1,7 @@
 import { logger } from '../../utils/logger.js';
 import { httpRequest } from '../http/client.js';
 import { normalizeCompanyName } from '../../utils/text.js';
-import { normalizeDomain } from '../../utils/domain.js';
+import { cleanWebsiteUrl, domainFromWebsite } from '../../utils/domain.js';
 import type { DiscoveredCompany, IcpSearchCriteria } from '../types.js';
 
 const log = logger.child('wikidata');
@@ -198,15 +198,15 @@ export async function discoverCompaniesOnWikidata(
       if (out.length >= limit) break;
       const name = entity.labels?.en?.value;
       if (!name) continue;
-      const website = claimValue(entity, 'P856');
+      const website = cleanWebsiteUrl(claimValue(entity, 'P856'));
       const employees = employeesFromQuantity(claimValue(entity, 'P1128'));
       const industryId = entityId(claimValue(entity, 'P452'));
       const hqId = entityId(claimValue(entity, 'P159'));
       const countryId = entityId(claimValue(entity, 'P17'));
       out.push({
         name,
-        website: typeof website === 'string' ? website : null,
-        domain: typeof website === 'string' ? normalizeDomain(website) : null,
+        website: website,
+        domain: domainFromWebsite(website),
         industry: industryId ? labelMap.get(industryId) ?? null : null,
         subIndustry: null,
         description: null,

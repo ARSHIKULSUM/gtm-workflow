@@ -28,6 +28,39 @@ export function toWebsiteUrl(domain: string): string {
   return domain.startsWith('http') ? domain : `https://${domain}`;
 }
 
+/**
+ * The website of a company, when the value states one.
+ *
+ * A website in a data set is sometimes written as a list or with a stray
+ * character in front of it: "avid.com avidder.com" or "[http://acme.com".
+ * Only the first real link is kept, because the domain of a company is one
+ * host.
+ */
+export function cleanWebsiteUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (!text) return null;
+  const withScheme = text.match(/https?:\/\/[^\s"'<>|,)]+/i);
+  const bare = text.match(/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:\/[^\s"'<>|,)]*)?/i);
+  const raw = withScheme?.[0] ?? bare?.[0] ?? null;
+  if (!raw) return null;
+  const url = raw.replace(/[.,;:!?'")\]}]+$/, '');
+  return url.startsWith('http') ? url : 'https://' + url;
+}
+
+/**
+ * The domain of a company, when the value states a usable one.
+ *
+ * A domain that is not a valid host is not stored: a broken domain sends the
+ * enrichment to a page that does not exist.
+ */
+export function domainFromWebsite(value: unknown): string | null {
+  const url = cleanWebsiteUrl(value);
+  if (!url) return null;
+  const domain = normalizeDomain(url);
+  return isValidDomain(domain) ? domain : null;
+}
+
 export function isValidDomain(domain: string): boolean {
   return /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(domain);
 }

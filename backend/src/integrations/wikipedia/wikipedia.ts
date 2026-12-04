@@ -1,7 +1,7 @@
 import { logger } from '../../utils/logger.js';
 import { httpRequest } from '../http/client.js';
 import { normalizeCompanyName } from '../../utils/text.js';
-import { normalizeDomain } from '../../utils/domain.js';
+import { domainFromWebsite } from '../../utils/domain.js';
 import type { DiscoveredCompany, DiscoveredPerson, IcpSearchCriteria } from '../types.js';
 
 const log = logger.child('wikipedia');
@@ -274,12 +274,13 @@ export async function discoverCompaniesOnWikipedia(
       const wikitext = (slots && slots.content) || '';
       const infobox = parseInfobox(wikitext);
       const website = infobox.website || infobox.url || null;
+      const domain = domainFromWebsite(website);
       const name = cleanArticleName(infobox.name || page.title);
       const employees = parseEmployeeCount(infobox.num_employees || infobox.employees);
       results.push({
         name,
-        website,
-        domain: website ? normalizeDomain(website) : null,
+        website: domain ? website : null,
+        domain,
         industry: infobox.industry || null,
         subIndustry: infobox.sub_industry || null,
         description: (page.extract || '').trim() || null,

@@ -66,11 +66,22 @@ export interface HnJobRow {
   url: string | null;
 }
 
+/**
+ * The block elements of a text, separated by a line break.
+ *
+ * A parser joins the text of two paragraphs without a space, so
+ * "https://acme.com" followed by "what" would become one word and the link
+ * would be cut wrong.
+ */
+function withBlockBreaks(input: string): string {
+  return input.replace(/<\s*(?:br\s*\/?|\/p\b|\/div\b|\/li\b|\/tr\b|\/h[1-6]\b|\/td\b|\/th\b)[^>]*>/gi, '\n');
+}
+
 /** Decode the HTML entities of a text. */
 export function decodeEntities(input: string): string {
   if (!input) return '';
   try {
-    return cheerio.load(input).text();
+    return cheerio.load(withBlockBreaks(input)).text();
   } catch {
     return input;
   }
@@ -80,7 +91,7 @@ export function decodeEntities(input: string): string {
 export function stripHtml(input: string): string {
   if (!input) return '';
   try {
-    const $ = cheerio.load(input);
+    const $ = cheerio.load(withBlockBreaks(input));
     $('script, style, noscript, iframe').remove();
     return decodeEntities($.root().text()).replace(/\s+/g, ' ').trim();
   } catch {
@@ -88,12 +99,25 @@ export function stripHtml(input: string): string {
   }
 }
 
+/**
+ * A link without the characters of the sentence around it.
+ *
+ * "https://acme.com." ends with a full stop and "https://acme.com-" ends with
+ * a dash. Neither belongs to the host.
+ */
+export function cleanUrl(url: string): string {
+  let value = (url ?? '').trim();
+  value = value.replace(/[.,;:!?'"\])}<>]+$/, '');
+  value = value.replace(/-(\.[^./]+)?$/, '$1');
+  return value;
+}
+
 /** Every http link of a markup fragment. */
 export function extractLinks(input: string): string[] {
   const links: string[] = [];
   if (!input) return links;
   try {
-    const $ = cheerio.load(input);
+    const $ = cheerio.load(withBlockBreaks(input));
     $('a[href]').each((_, element) => {
       const href = $(element).attr('href');
       if (href) links.push(href);
@@ -103,7 +127,7 @@ export function extractLinks(input: string): string[] {
   }
   const text = decodeEntities(input);
   for (const match of text.match(/https?:\/\/[^\s"'<>)\]]+/g) ?? []) links.push(match);
-  return [...new Set(links.filter((link) => /^https?:\/\//i.test(link)))];
+  return [...new Set(links.map(cleanUrl).filter((link) => /^https?:\/\//i.test(link)))];
 }
 
 /** The host of a link, without the www and without the port. */
