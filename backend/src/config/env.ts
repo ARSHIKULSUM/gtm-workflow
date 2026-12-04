@@ -192,7 +192,7 @@ const schema = z.object({
    * short starts the deployment with an empty database, and the workspace
    * then looks lost.
    */
-  RESTORE_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
+  RESTORE_TIMEOUT_MS: z.coerce.number().int().positive().default(240_000),
   // --- Part 2: research, signals and outreach ---------------------------------
   RESEARCH_MAX_ITEMS: z.coerce.number().int().positive().default(25),
   RESEARCH_MAX_PAGES: z.coerce.number().int().positive().default(6),

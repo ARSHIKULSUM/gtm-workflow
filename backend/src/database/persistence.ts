@@ -336,15 +336,55 @@ export async function restoreSnapshotIfMissing(dbFile: string): Promise<boolean>
   if (!isSyncEnabled || dbFile === ':memory:') return false;
   try {
     if (fs.existsSync(dbFile) && fs.statSync(dbFile).size > 0) return false;
-    const snapshot = await withDeadline(
-      readSnapshotWithTimings(lastRestoreTimings),
-      RESTORE_TIMEOUT_MS,
-      'the hosted store did not answer in time',
-      () => {
-        lastRestoreTimings.deadlineFired = true;
-      },
-    );
+    // The store can be busy writing a snapshot of its own, and a read that
+    // takes too long is tried again with the time that is left. An instance
+    // that gives up holds an empty database, and an empty database that is
+    // uploaded would replace the workspace that is still stored.
+    const deadline = Date.now() + RESTORE_TIMEOUT_MS;
+    let snapshot: Buffer | null = null;
+    let readFailed = false;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const timeLeft = deadline - Date.now();
+      if (timeLeft <= 0) break;
+      // Every attempt only gets a part of the time that is left, so there is
+      // still time for another attempt when the first one was too slow.
+      const slice = Math.max(500, Math.ceil(timeLeft / (4 - attempt)));
+      lastRestoreTimings.deadlineFired = false;
+      try {
+        snapshot = await withDeadline(
+          readSnapshotWithTimings(lastRestoreTimings),
+          Math.min(timeLeft, slice),
+          'the hosted store did not answer in time',
+          () => {
+            lastRestoreTimings.deadlineFired = true;
+          },
+        );
+        break;
+      } catch (error) {
+        // A store that cannot be reached at all is not going to answer on the
+        // next try either, but a store that was too slow is worth another go.
+        readFailed = true;
+        log.warn('the snapshot could not be read from the hosted store', {
+          attempt,
+          err: String(error),
+          timedOut: lastRestoreTimings.deadlineFired,
+        });
+        if (!lastRestoreTimings.deadlineFired) break;
+      }
+    }
     if (!snapshot) {
+      if (readFailed) {
+        // The store did not answer. The stored workspace is still there and
+        // this instance holds an empty database, so it keeps its hands off the
+        // store: uploading the empty database would destroy the workspace.
+        lastRestore = 'timeout';
+        uploadsAllowed = false;
+        log.warn('could not restore the database from the hosted snapshot', {
+          timedOut: true,
+          timings: lastRestoreTimings,
+        });
+        return false;
+      }
       // The store has nothing to lose: it holds no snapshot at all.
       return false;
     }

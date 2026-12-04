@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, ne } from 'drizzle-orm';
-import { db, schema } from '../database/client.js';
+import { db, schema, sqlite } from '../database/client.js';
 import { persistenceStatus } from '../database/persistence.js';
 import { providerStatus, env } from '../config/env.js';
 import { startup } from '../startup-state.js';
@@ -472,6 +472,45 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/cache/prune', async () => {
     const dropped = pruneHttpCache();
     return { dropped, remaining: countCachedPages() };
+  });
+
+  // What the database of this instance holds and how big it is. The whole
+  // database is uploaded to the hosted store on every write, so the size of the
+  // tables is what decides how long a write takes.
+  app.get('/api/diagnostics/db', async () => {
+    const pageCount = (sqlite.pragma('page_count', { simple: true }) as number) ?? 0;
+    const pageSize = (sqlite.pragma('page_size', { simple: true }) as number) ?? 0;
+    const tables = sqlite
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+      .all() as { name: string }[];
+    const counts: Record<string, number> = {};
+    for (const table of tables) {
+      try {
+        const row = sqlite.prepare('SELECT COUNT(*) AS count FROM "' + table.name + '"').get() as { count: number };
+        counts[table.name] = row?.count ?? 0;
+      } catch {
+        counts[table.name] = -1;
+      }
+    }
+    let bySize: { name: string; bytes: number }[] = [];
+    try {
+      bySize = (
+        sqlite.prepare('SELECT name, SUM(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC').all() as {
+          name: string;
+          bytes: number;
+        }[]
+      ).slice(0, 16);
+    } catch {
+      bySize = [];
+    }
+    return {
+      pageCount,
+      pageSize,
+      bytes: pageCount * pageSize,
+      counts,
+      bySize,
+      persistence: persistenceStatus(),
+    };
   });
 
   // The same drain for a scheduler, which can only ask with a GET.

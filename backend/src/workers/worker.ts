@@ -63,6 +63,29 @@ export function scheduleStaleRecheck(): number {
   return stale.length;
 }
 
+/**
+ * The result of a job is kept small.
+ *
+ * The whole database is uploaded to the hosted store on every write, and the
+ * result of a job can hold the whole report of an enrichment. The dashboard
+ * only shows the summary, so the details are kept when they are small and
+ * dropped when they are not.
+ */
+function compactResult(result: { summary: string; details: Record<string, unknown>; status: string }): Record<string, unknown> {
+  let bytes = 0;
+  try {
+    bytes = JSON.stringify(result.details ?? {}).length;
+  } catch {
+    bytes = 0;
+  }
+  if (bytes <= 8_000) return result as unknown as Record<string, unknown>;
+  return {
+    summary: result.summary,
+    status: result.status,
+    details: { note: 'the details were dropped because they were too large to keep', bytes },
+  };
+}
+
 export async function tick(deadlineAt?: number): Promise<void> {
   if (running) return;
   running = true;
@@ -98,7 +121,7 @@ export async function tick(deadlineAt?: number): Promise<void> {
         );
         try {
           const result = await runJob(job.type as JobType, (job.payload ?? {}) as JobPayload, jobDeadline);
-          completeJob(job.id, result as unknown as Record<string, unknown>, result.status);
+          completeJob(job.id, compactResult(result), result.status);
           log.info('job completed', { id: job.id, type: job.type, status: result.status });
         } catch (err) {
           failJob(job.id, err);
