@@ -35,7 +35,15 @@ const GZIP_MAGIC = Buffer.from([0x1f, 0x8b]);
 /** The upload waits a moment, so a burst of writes costs one upload. */
 const FLUSH_DEBOUNCE_MS = 1_000;
 /** A request never waits longer than this for the upload. */
-const FLUSH_TIMEOUT_MS = 6_000;
+/**
+ * How long a write waits for the upload of the snapshot.
+ *
+ * The workspace is a SQLite file of tens of megabytes: the copy and the
+ * compression take seconds, and the upload over the network takes the rest. A
+ * short limit made every write give up before the upload finished, so the
+ * work was in the local database only and a cold start brought it back.
+ */
+const FLUSH_TIMEOUT_MS = 25_000;
 /**
  * How long a cold start may wait for the hosted store.
  *
@@ -378,7 +386,9 @@ export function scheduleSnapshot(backup: () => Promise<Buffer>): void {
   flushTimer = setTimeout(() => {
     void flushPendingSnapshot();
   }, FLUSH_DEBOUNCE_MS);
-  flushTimer.unref?.();
+  // The timer is not unref'd: an unref'd timer is skipped when the event loop
+  // has nothing else to do, and an upload that never runs is a write that is
+  // never stored.
 }
 
 /**
