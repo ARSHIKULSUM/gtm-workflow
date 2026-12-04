@@ -377,10 +377,11 @@ export async function restoreSnapshotIfMissing(dbFile: string): Promise<boolean>
         // The store did not answer. The stored workspace is still there and
         // this instance holds an empty database, so it keeps its hands off the
         // store: uploading the empty database would destroy the workspace.
-        lastRestore = 'timeout';
+        const timedOut = lastRestoreTimings.deadlineFired;
+        lastRestore = timedOut ? 'timeout' : 'failed';
         uploadsAllowed = false;
         log.warn('could not restore the database from the hosted snapshot', {
-          timedOut: true,
+          timedOut,
           timings: lastRestoreTimings,
         });
         return false;
