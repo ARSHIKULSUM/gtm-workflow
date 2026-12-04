@@ -48,6 +48,14 @@ describe('team page extraction', () => {
     expect(departmentFromTitle('VP of Sales')).toBe('sales');
   });
 
+  it('knows an abbreviated chief role', () => {
+    // "CEO of ABBYY Group" carries no "chief", so it would have no level.
+    expect(seniorityFromTitle('CEO of ABBYY Group')).toBe('c_suite');
+    expect(seniorityFromTitle('CTO')).toBe('c_suite');
+    expect(seniorityFromTitle('Chief Technology Officer')).toBe('c_suite');
+    expect(seniorityFromTitle('Sales Manager')).toBe('manager');
+  });
+
   it('returns nothing for a page without people', () => {
     const people = extractPeopleFromHtml('<html><body><p>We sell software.</p></body></html>', 'https://acme.com/about');
     expect(people.length).toBe(0);

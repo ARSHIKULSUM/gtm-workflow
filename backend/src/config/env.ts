@@ -146,8 +146,11 @@ const schema = z.object({
   HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
   RESPECT_ROBOTS_TXT: boolFlag(true),
   HTTP_USER_AGENT: z.string().default('OpenGTM/0.1 (+https://github.com/opengtm)'),
-  /** How many pages the cache keeps. The whole database is uploaded on every write. */
-  HTTP_CACHE_MAX_ENTRIES: z.coerce.number().int().positive().default(200),
+  /**
+   * How many pages the cache keeps. The whole database is uploaded on every write,
+   * and the cache was 11.6 MB of an 18.4 MB database.
+   */
+  HTTP_CACHE_MAX_ENTRIES: z.coerce.number().int().positive().default(100),
   /**
    * The largest response body that is kept in the cache.
    *

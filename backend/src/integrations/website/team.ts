@@ -27,12 +27,21 @@ export const SENIORITY_BY_TITLE: { match: string; level: string }[] = [
   { match: 'lead', level: 'manager' },
 ];
 
+/**
+ * The abbreviations of the chief roles.
+ *
+ * "CEO of ABBYY Group" carries no "chief", so the title alone would leave the
+ * person without a level.
+ */
+const C_SUITE_ABBREVIATION = /\b(ceo|cto|cfo|cmo|cro|coo|cio|cpo|ciso)\b/;
+
 export function seniorityFromTitle(title: string | null | undefined): string | null {
   if (!title) return null;
   const lower = title.toLowerCase();
   for (const rule of SENIORITY_BY_TITLE) {
     if (lower.includes(rule.match)) return rule.level;
   }
+  if (C_SUITE_ABBREVIATION.test(lower)) return 'c_suite';
   return null;
 }
 
