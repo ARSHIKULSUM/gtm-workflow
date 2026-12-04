@@ -9,39 +9,66 @@
 const STARTING_TIMEOUT_MS = 90_000;
 const STARTING_RETRY_MS = 2_000;
 
-export async function apiGet<T>(path: string): Promise<T> {
+/**
+ * Whether the API answered because it is still starting.
+ *
+ * The backend holds a request that arrives during its start-up, and answers
+ * with 503 and "still starting" when it cannot become ready in time. The
+ * request never reached the application, so sending it again is safe: a write
+ * that was refused this way did not happen.
+ */
+function isStillStarting(status: number, body: string): boolean {
+  return status === 503 && body.includes('still starting');
+}
+
+/**
+ * A message a person can read.
+ *
+ * The API answers with JSON, and the raw body would put
+ * {"error":"...","startup":{...}} in front of the user.
+ */
+function errorMessage(body: string, fallback: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: unknown };
+    if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) return parsed.error;
+  } catch {
+    // The body is not JSON, so it is used as it is.
+  }
+  return body.trim() || fallback;
+}
+
+async function request<T>(path: string, method: string, body?: unknown): Promise<T> {
   const deadline = Date.now() + STARTING_TIMEOUT_MS;
   for (;;) {
-    const res = await fetch(path, { cache: 'no-store' });
+    const res = await fetch(path, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: 'no-store',
+    });
     const text = await res.text();
     if (res.ok) {
-      return (text ? JSON.parse(text) : {}) as T;
+      if (!text) return {} as T;
+      try {
+        return JSON.parse(text) as T;
+      } catch {
+        return { result: text } as unknown as T;
+      }
     }
-    if (res.status === 503 && text.includes('still starting') && Date.now() < deadline) {
+    if (isStillStarting(res.status, text) && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, STARTING_RETRY_MS));
       continue;
     }
-    throw new Error(text || ('Request failed: ' + path));
+    throw new Error(errorMessage(text, 'Request failed: ' + path));
   }
 }
 
+export async function apiGet<T>(path: string): Promise<T> {
+  return request<T>(path, 'GET');
+}
+
 export async function apiSend<T>(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error(detail || ('Request failed: ' + path));
-  }
-  const text = await res.text();
-  if (!text) return {} as T;
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    return { result: text } as unknown as T;
-  }
+  return request<T>(path, method, body);
 }
 
 /**

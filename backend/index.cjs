@@ -66,11 +66,18 @@ function sendJson(response, status, payload) {
   }
 }
 
-/** Resolves after the given milliseconds, or when the signal says so. */
+/**
+ * Resolves after the given milliseconds.
+ *
+ * The timer is deliberately not unref'd. This timer is the only thing that
+ * keeps a held request alive, and an unref'd timer is skipped when the event
+ * loop has nothing else to do: the instance would then look idle to the
+ * platform, and an idle instance can be frozen, and a frozen process runs no
+ * timer at all.
+ */
 function wait(ms) {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve('timeout'), ms);
-    timer.unref?.();
+    setTimeout(() => resolve('timeout'), ms);
   });
 }
 
