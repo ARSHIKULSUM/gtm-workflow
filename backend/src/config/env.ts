@@ -190,12 +190,15 @@ const schema = z.object({
   /**
    * How long a cold start may wait for the hosted database.
    *
-   * A read of the stored snapshot was measured at 34 seconds and at 99
-   * seconds, so the deadline has to be generous: a deadline that is too
-   * short starts the deployment with an empty database, and the workspace
-   * then looks lost.
+   * The wait has to be shorter than the time the platform gives a request
+   * that arrives while the application is still loading. A cold start that
+   * waits longer than that is answered with 503, the deployment fails its
+   * probe and the previous deployment stays live, so a slow store would lock
+   * the workspace out for good. The restore is tried three times inside this
+   * budget, and an instance that could not restore never uploads, so the
+   * stored workspace is never lost.
    */
-  RESTORE_TIMEOUT_MS: z.coerce.number().int().positive().default(240_000),
+  RESTORE_TIMEOUT_MS: z.coerce.number().int().positive().default(90_000),
   // --- Part 2: research, signals and outreach ---------------------------------
   RESEARCH_MAX_ITEMS: z.coerce.number().int().positive().default(25),
   RESEARCH_MAX_PAGES: z.coerce.number().int().positive().default(6),
