@@ -43,7 +43,7 @@ const FLUSH_DEBOUNCE_MS = 1_000;
  * short limit made every write give up before the upload finished, so the
  * work was in the local database only and a cold start brought it back.
  */
-const FLUSH_TIMEOUT_MS = 25_000;
+const FLUSH_TIMEOUT_MS = 45_000;
 /**
  * How long a cold start may wait for the hosted store.
  *

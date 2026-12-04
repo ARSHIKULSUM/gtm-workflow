@@ -148,6 +148,15 @@ const schema = z.object({
   HTTP_USER_AGENT: z.string().default('OpenGTM/0.1 (+https://github.com/opengtm)'),
   /** How many pages the cache keeps. The whole database is uploaded on every write. */
   HTTP_CACHE_MAX_ENTRIES: z.coerce.number().int().positive().default(200),
+  /**
+   * The largest response body that is kept in the cache.
+   *
+   * The whole database is uploaded to the hosted store on every write, so a few
+   * very large pages (a job board API answers with 800 kB) made the upload take
+   * longer than the write was allowed to wait, and the work was lost. A body
+   * over this size is still served, it is simply not stored.
+   */
+  HTTP_CACHE_MAX_BODY_CHARS: z.coerce.number().int().positive().default(262_144),
 
   /** How long the free job board provider may run. */
   JOB_BOARD_BUDGET_MS: z.coerce.number().int().positive().default(25_000),

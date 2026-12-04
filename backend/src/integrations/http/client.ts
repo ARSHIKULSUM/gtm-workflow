@@ -108,6 +108,13 @@ export function pruneHttpCache(): number {
 }
 
 function writeCache(key: string, url: string, status: number, headers: Record<string, string>, body: string, ttlMs: number): void {
+  // A page that is too large is served but not kept: the database is uploaded
+  // in full on every write, and a handful of very large pages made that upload
+  // slower than the write was allowed to wait.
+  if (body.length > env.HTTP_CACHE_MAX_BODY_CHARS) {
+    log.debug('the response was not cached because it is too large', { url, chars: body.length });
+    return;
+  }
   try {
     sqlite
       .prepare(

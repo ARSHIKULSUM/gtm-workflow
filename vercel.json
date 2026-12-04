@@ -9,6 +9,7 @@
       "buildCommand": "npm run build",
       "functions": {
         "**": {
+          "maxDuration": 300,
           "includeFiles": "database/migrations/**"
         }
       }
@@ -18,6 +19,11 @@
       "framework": "nextjs",
       "installCommand": "npm ci --include=dev --workspaces=false",
       "buildCommand": "npm run build",
+      "functions": {
+        "**": {
+          "maxDuration": 300
+        }
+      },
       "bindings": [
         {
           "type": "service",

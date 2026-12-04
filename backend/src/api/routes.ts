@@ -12,7 +12,7 @@ import { qualifyContact } from '../modules/qualification/qualification.js';
 import { enrichCompany, enrichContact } from '../modules/enrichment/enrichment.js';
 import { discoverCompanies } from '../modules/discovery/company-discovery.js';
 import { discoverPeople } from '../modules/discovery/people-discovery.js';
-import { countQueuedJobs, enqueueJob, listJobs, retryJob } from '../workers/queue.js';
+import { countQueuedJobs, dedupeQueuedJobs, enqueueJob, listJobs, retryJob } from '../workers/queue.js';
 import { tick } from '../workers/worker.js';
 import { verifyEmail } from '../integrations/email-verification/verifier.js';
 import { newId } from '../utils/ids.js';
@@ -444,7 +444,9 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const maxJobs = Math.max(1, Math.min(body.maxJobs ?? 4, 20));
     // The budget is bounded by the life of a function: a request that runs
     // longer is killed by the platform, and the work it had done goes with it.
-    const maxMs = Math.max(1_000, Math.min(body.maxMs ?? 40_000, 45_000));
+    // The whole work of one request has to fit in the life of a function, and
+    // the snapshot that carries the result out has to fit in it as well.
+    const maxMs = Math.max(1_000, Math.min(body.maxMs ?? 40_000, 200_000));
     const deadline = Date.now() + maxMs;
     let processed = 0;
     while (processed < maxJobs && Date.now() < deadline) {
@@ -458,11 +460,17 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     return { processed, queued: countQueuedJobs(), budgetMs: maxMs };
   });
 
+  // Drop the jobs that repeat work another waiting job already does.
+  app.post('/api/jobs/dedupe', async () => {
+    const result = dedupeQueuedJobs();
+    return { ...result, queued: countQueuedJobs() };
+  });
+
   // The same drain for a scheduler, which can only ask with a GET.
   app.get('/api/jobs/drain', async (request) => {
     const query = request.query as { maxJobs?: string; maxMs?: string };
     const maxJobs = Math.max(1, Math.min(Number(query.maxJobs ?? 3) || 3, 20));
-    const maxMs = Math.max(1_000, Math.min(Number(query.maxMs ?? 40_000) || 40_000, 45_000));
+    const maxMs = Math.max(1_000, Math.min(Number(query.maxMs ?? 40_000) || 40_000, 200_000));
     const deadline = Date.now() + maxMs;
     let processed = 0;
     while (processed < maxJobs && Date.now() < deadline) {
