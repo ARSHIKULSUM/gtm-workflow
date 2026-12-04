@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, ne } from 'drizzle-orm';
 import { db, schema, sqlite } from '../database/client.js';
-import { persistenceStatus } from '../database/persistence.js';
+import { persistenceStatus, storedSnapshotInfo, readSnapshotBytes } from '../database/persistence.js';
 import { providerStatus, env } from '../config/env.js';
 import { startup } from '../startup-state.js';
 import { createIcp, deleteIcp, getIcp, listIcps, updateIcp, type IcpInput } from '../modules/icp/icp.service.js';
@@ -35,6 +35,23 @@ import {
 } from '../modules/dashboard/part2.js';
 import { approveDraft, exportApprovedDrafts, getDraft, listDrafts, rejectDraft, updateDraft } from '../modules/outreach/approvals.js';
 import { generateDraft } from '../modules/outreach/generator.js';
+
+/** A store that does not answer must not hold a request for ever. */
+function withStoreTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('the store did not answer in ' + ms + 'ms')), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/health', async () => ({
@@ -576,6 +593,35 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
 
   // -------------------------------------------------------- Dashboard
   app.get('/api/dashboard/overview', async () => getOverview());
+
+  // What the hosted store is doing.
+  //
+  // The metadata is read without the snapshot, so a slow snapshot is told
+  // apart from a store that cannot be reached at all.
+  app.get('/api/diagnostics/store', async () => {
+    const timings: Record<string, number> = {};
+    const report: Record<string, unknown> = {};
+    const metadataStart = Date.now();
+    try {
+      const info = await withStoreTimeout(storedSnapshotInfo(), 20_000);
+      report.updatedAt = info.updatedAt;
+      report.snapshotBytes = info.bytes;
+    } catch (error) {
+      report.metadataError = String(error);
+    }
+    timings.metadataMs = Date.now() - metadataStart;
+
+    const blobStart = Date.now();
+    try {
+      const bytes = await withStoreTimeout(readSnapshotBytes(), 60_000);
+      report.readBytes = bytes;
+    } catch (error) {
+      report.blobError = String(error);
+    }
+    timings.blobMs = Date.now() - blobStart;
+    report.timings = timings;
+    return report;
+  });
 
   // How much of the workspace is filled in.
   //

@@ -204,6 +204,32 @@ async function insertSnapshot(packed: Buffer, updatedAt: string): Promise<void> 
   });
 }
 
+/**
+ * What the store holds, without reading the snapshot itself.
+ *
+ * The size is computed by the database, so the answer is a number and a date
+ * instead of the whole snapshot. It tells a slow read apart from a store that
+ * cannot be reached at all.
+ */
+export async function storedSnapshotInfo(): Promise<{ updatedAt: string | null; bytes: number }> {
+  const result = await (await remote()).execute({
+    sql: 'SELECT updated_at, LENGTH(snapshot) AS bytes FROM ' + SNAPSHOT_TABLE + ' WHERE name = ?',
+    args: [SNAPSHOT_NAME],
+  });
+  const row = result.rows[0] as unknown as { updated_at?: string; bytes?: number } | undefined;
+  return { updatedAt: row?.updated_at ?? null, bytes: Number(row?.bytes ?? 0) };
+}
+
+/** The snapshot as the store holds it, for the diagnostics. */
+export async function readSnapshotBytes(): Promise<number> {
+  const result = await (await remote()).execute({
+    sql: 'SELECT snapshot FROM ' + SNAPSHOT_TABLE + ' WHERE name = ?',
+    args: [SNAPSHOT_NAME],
+  });
+  const row = result.rows[0] as unknown as { snapshot?: Uint8Array } | undefined;
+  return row?.snapshot ? Buffer.from(row.snapshot).length : 0;
+}
+
 /** The timestamp of the snapshot the store holds, when it holds one. */
 async function storedSnapshotAt(): Promise<string | null> {
   try {
