@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { apiGet } from '../lib/api';
 import type { DashboardOverview, Job } from '../lib/types';
 import StatusBadge from '../components/StatusBadge';
+import DataQuality from '../components/DataQuality';
 
 function StatCard({ label, value, hint }: { label: string; value: number | string; hint?: string }) {
   return (
@@ -138,6 +139,8 @@ export default function DashboardPage() {
         <StatCard label="Conflicting fields" value={overview.conflicts} />
         <StatCard label="Websites crawled" value={overview.companiesDiscovered - overview.conflicts} hint="companies with enrichment data" />
       </div>
+
+      <DataQuality />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card">

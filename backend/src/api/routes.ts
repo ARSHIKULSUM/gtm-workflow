@@ -12,6 +12,7 @@ import { qualifyContact } from '../modules/qualification/qualification.js';
 import { enrichCompany, enrichContact } from '../modules/enrichment/enrichment.js';
 import { discoverCompanies } from '../modules/discovery/company-discovery.js';
 import { evaluateProfile, coverageReport, evaluationsForCompany, evaluateAndStore } from '../modules/icp/evaluation.js';
+import { detectNegativeSignals, companiesWithoutCareersPage } from '../modules/signals/negative.js';
 import { discoverPeople } from '../modules/discovery/people-discovery.js';
 import { countQueuedJobs, dedupeQueuedJobs, enqueueJob, listJobs, retryJob } from '../workers/queue.js';
 import { countCachedPages, pruneHttpCache } from '../integrations/http/client.js';
@@ -575,6 +576,58 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
 
   // -------------------------------------------------------- Dashboard
   app.get('/api/dashboard/overview', async () => getOverview());
+
+  // How much of the workspace is filled in.
+  //
+  // A field that is empty for most companies is a field the profile cannot
+  // judge, so this is the data quality behind every score.
+  app.get('/api/diagnostics/quality', async () => {
+    const companies = db.select().from(schema.companies).all().filter((company) => !company.mergedIntoId);
+    const contacts = db.select().from(schema.contacts).all().filter((contact) => !contact.mergedIntoId);
+    const filled = (value: unknown): boolean => {
+      if (value === null || value === undefined || value === '') return false;
+      if (Array.isArray(value)) return value.length > 0;
+      return true;
+    };
+    const companyFields = [
+      'industry',
+      'subIndustry',
+      'description',
+      'products',
+      'country',
+      'state',
+      'city',
+      'employeeCount',
+      'revenueEstimate',
+      'fundingStage',
+      'technologies',
+      'careersUrl',
+      'linkedinUrl',
+      'website',
+    ];
+    const contactFields = ['jobTitle', 'department', 'seniority', 'email', 'phone', 'profileUrl', 'location'];
+    return {
+      companies: companies.length,
+      contacts: contacts.length,
+      companyFields: companyFields.map((field) => ({
+        field,
+        filled: companies.filter((company) => filled((company as unknown as Record<string, unknown>)[field])).length,
+      })),
+      contactFields: contactFields.map((field) => ({
+        field,
+        filled: contacts.filter((contact) => filled((contact as unknown as Record<string, unknown>)[field])).length,
+      })),
+      careersChecked: companies.filter((company) => company.careersCheckedAt).length,
+      careersGone: companiesWithoutCareersPage().length,
+    };
+  });
+
+  // Check the careers pages that were recorded and record what happened.
+  app.post('/api/signals/negative/run', async (request) => {
+    const body = (request.body ?? {}) as { limit?: number };
+    const report = await detectNegativeSignals({ limit: body.limit ?? 40 });
+    return report;
+  });
 
   // ----------------------------------------------------------- Export
   app.get('/api/export/companies.csv', async (request, reply) => {

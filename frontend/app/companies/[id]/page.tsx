@@ -20,6 +20,7 @@ interface BuyingSignal {
   sourceUrl: string | null;
   sourceTitle: string | null;
   publishedAt: string | null;
+  discoveredAt: string | null;
   priorityScore: number;
   confidence: number;
   relevanceScore: number;
@@ -259,6 +260,7 @@ export default function CompanyDetailPage() {
                   {signal.interpretation ? <p className="mt-1 text-[11px] italic text-ink-400">{signal.interpretation}</p> : null}
                   <p className="mt-1 text-[11px] text-ink-400">
                     {signal.signalType.replace(/_/g, ' ')} - confidence {signal.confidence} - relevance {signal.relevanceScore} - recency {signal.recencyScore}
+                    {signal.discoveredAt ? ' - found ' + signal.discoveredAt.slice(0, 10) : ''}
                   </p>
                   {signal.sourceUrl ? (
                     <a href={signal.sourceUrl} target="_blank" rel="noreferrer noopener" className="mt-1 block truncate text-[11px] text-ink-600 underline">

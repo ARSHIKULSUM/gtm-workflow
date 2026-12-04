@@ -52,16 +52,25 @@ export interface EvaluationReport {
   topMatches: { companyId: string; name: string; score: number; verdict: string }[];
 }
 
-function signalsFor(companyId: string): CompanySignals {
+function signalsFor(company: typeof schema.companies.$inferSelect): CompanySignals {
   const rows = db
     .select()
     .from(schema.buyingSignals)
-    .where(eq(schema.buyingSignals.companyId, companyId))
+    .where(eq(schema.buyingSignals.companyId, company.id))
     .all()
     .filter((signal) => signal.status !== 'dismissed' && signal.status !== 'superseded');
   const types = [...new Set(rows.map((row) => row.signalType))];
   const bestPriority = rows.reduce((best, row) => Math.max(best, row.priorityScore ?? 0), 0);
-  return { count: rows.length, types, bestPriority };
+  // A negative signal is evidence against the company, so it is kept apart
+  // from the buying signals.
+  const negativeTypes = types.filter((type) => type === 'careers_page_gone') as string[];
+  return {
+    count: rows.length - negativeTypes.length,
+    types: types.filter((type) => !negativeTypes.includes(type)),
+    bestPriority,
+    negativeTypes,
+    careersChecked: Boolean(company.careersCheckedAt),
+  };
 }
 
 /**
@@ -100,7 +109,7 @@ export function evaluateAndStore(
 ): CompanyEvaluation {
   const weights = { ...defaultWeights(), ...(icp.weights ?? {}) } as Record<string, number>;
   const contact = bestContact(company, icp, contacts, weights);
-  const evaluation = evaluateCompany(company, icp, contact, signalsFor(company.id), weights);
+  const evaluation = evaluateCompany(company, icp, contact, signalsFor(company), weights);
 
   db.delete(schema.companyIcpEvaluations)
     .where(and(eq(schema.companyIcpEvaluations.icpProfileId, icp.id), eq(schema.companyIcpEvaluations.companyId, company.id)))
@@ -253,7 +262,7 @@ export function coverageReport(icpId: string): {
     const companyContacts = contacts.filter((contact) => contact.companyId === company.id);
     const contact = bestContact(company, icp, companyContacts, weights);
     const criteria: CriterionVerdict[] = [
-      ...companyCriteria(company, icp, weights, signalsFor(company.id)),
+      ...companyCriteria(company, icp, weights, signalsFor(company)),
       ...contactCriteria(contact, company, icp, weights),
     ];
     for (const criterion of criteria) {

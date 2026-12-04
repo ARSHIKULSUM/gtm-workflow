@@ -67,6 +67,8 @@ export const companies = sqliteTable(
     technologies: text('technologies', { mode: 'json' }).$type<string[]>().notNull().default([]),
     linkedinUrl: text('linkedin_url'),
     careersUrl: text('careers_url'),
+    careersCheckedAt: text('careers_checked_at'),
+    careersCheckStatus: text('careers_check_status'),
     companyStatus: text('company_status'),
     discoverySource: text('discovery_source'),
     discoverySourceUrl: text('discovery_source_url'),

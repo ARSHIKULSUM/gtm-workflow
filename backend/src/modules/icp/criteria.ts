@@ -66,6 +66,10 @@ export interface CompanySignals {
   count: number;
   types: string[];
   bestPriority: number;
+  /** The negative signals, e.g. a careers page that is gone. */
+  negativeTypes: string[];
+  /** Whether the careers page of the company was ever checked. */
+  careersChecked: boolean;
 }
 
 const DEFAULT_CRITERION_WEIGHT = 10;
@@ -179,6 +183,8 @@ export function companyCriteria(
   signals?: CompanySignals | null,
 ): CriterionVerdict[] {
   const out: CriterionVerdict[] = [];
+  const negativeTypes = signals?.negativeTypes ?? [];
+  const careersChecked = signals?.careersChecked ?? false;
   const haystack = [company.industry, company.subIndustry, company.description, company.name].filter(Boolean).join(' ').toLowerCase();
 
   // ---- Exclusions -------------------------------------------------------
@@ -498,6 +504,53 @@ export function companyCriteria(
         ),
       );
     }
+  }
+
+  // ---- Negative signals -------------------------------------------------
+  // A company that no longer shows a careers page is not hiring now, and that
+  // is evidence, not a guess. A company without a careers page has nothing to
+  // check, so the criterion does not apply to it.
+  if (!company.careersUrl) {
+    // nothing to check
+  } else if (negativeTypes.length) {
+    out.push(
+      verdict(
+        'negativeSignal',
+        'No negative signal',
+        'company',
+        'fail',
+        'the company has the negative signal "' + negativeTypes.join(', ') + '", so it may have stopped hiring',
+        weightOf(weights, 'negativeSignal'),
+        negativeTypes.join(', '),
+        'no negative signal',
+      ),
+    );
+  } else if (careersChecked) {
+    out.push(
+      verdict(
+        'negativeSignal',
+        'No negative signal',
+        'company',
+        'pass',
+        'the careers page of the company was checked and is still there',
+        weightOf(weights, 'negativeSignal'),
+        'the careers page is still there',
+        'no negative signal',
+      ),
+    );
+  } else {
+    out.push(
+      verdict(
+        'negativeSignal',
+        'No negative signal',
+        'company',
+        'unknown',
+        'the careers page of the company has never been checked, so it is not known whether the company still hires',
+        weightOf(weights, 'negativeSignal'),
+        null,
+        'no negative signal',
+      ),
+    );
   }
 
   return out;
