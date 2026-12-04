@@ -166,6 +166,25 @@ function recordHiringSignal(
   log.info('hiring signal recorded', { companyId, roles: signal.roles.length, source: signal.source });
 }
 
+/**
+ * How well a candidate fits the ICP.
+ *
+ * A company that is hiring a revenue role now comes first, because that is
+ * what the ICP is about. A company that an encyclopedia describes comes
+ * after it: it is worth having, but it is not evidence that the company is
+ * growing.
+ */
+function candidateScore(company: DiscoveredCompany): number {
+  let score = 0;
+  const details = (company.raw ?? {}) as Record<string, unknown>;
+  const revenueRoles = Array.isArray(details.revenueRoles) ? (details.revenueRoles as string[]) : [];
+  if (revenueRoles.length) score += 10;
+  if (company.source.startsWith('job_board')) score += 6;
+  if (company.employeeCount) score += 2;
+  if (company.industry) score += 1;
+  return score;
+}
+
 export interface CompanyDiscoveryOptions {
   icpId: string;
   count: number;
@@ -299,6 +318,9 @@ export async function discoverCompanies(options: CompanyDiscoveryOptions): Promi
   }
 
   report.rawResults = raw.length;
+  // The limit of the run is applied after this, so the candidates are ranked
+  // first: the run keeps the companies that fit the ICP best.
+  raw.sort((a, b) => candidateScore(b) - candidateScore(a));
   const unique = dedupeRaw(raw);
 
   for (const company of unique) {
