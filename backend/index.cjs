@@ -32,8 +32,15 @@ const { createServer } = require('node:http');
  */
 const port = Number(process.env.PORT) || (process.env.VERCEL ? 3000 : 4000);
 const host = process.env.HOST || '0.0.0.0';
-/** How long a request may wait for the application to finish loading. */
-const startWaitMs = Number(process.env.OPENGTM_START_WAIT_MS || 20_000);
+/**
+ * How long a request may wait for the application to finish loading.
+ *
+ * The wait has to be longer than the database restore needs, because the
+ * restore is part of the start-up: a request that is answered while the
+ * restore is still running is answered by an instance with an empty
+ * workspace, and the workspace looks lost.
+ */
+const startWaitMs = Number(process.env.OPENGTM_START_WAIT_MS || 150_000);
 
 let applicationHandler = null;
 let startupError = null;

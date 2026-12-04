@@ -146,6 +146,7 @@ describe('the hosted database snapshot', () => {
 
   it('gives up on a store that does not answer', async () => {
     vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
+    vi.stubEnv('RESTORE_TIMEOUT_MS', '1000');
     // A store that never answers must not keep the deployment from starting.
     execute.mockImplementation(() => new Promise(() => {}));
 
@@ -153,7 +154,7 @@ describe('the hosted database snapshot', () => {
     try {
       const { restoreSnapshotIfMissing } = await import('../src/database/persistence.js');
       const promise = restoreSnapshotIfMissing(tempFile('opengtm.db'));
-      await vi.advanceTimersByTimeAsync(9_000);
+      await vi.advanceTimersByTimeAsync(1_500);
       await expect(promise).resolves.toBe(false);
     } finally {
       vi.useRealTimers();
@@ -162,6 +163,7 @@ describe('the hosted database snapshot', () => {
 
   it('reports that a store that did not answer in time was given up on', async () => {
     vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
+    vi.stubEnv('RESTORE_TIMEOUT_MS', '1000');
     execute.mockImplementation(() => new Promise(() => {}));
 
     vi.useFakeTimers();
@@ -170,7 +172,7 @@ describe('the hosted database snapshot', () => {
         '../src/database/persistence.js'
       );
       const promise = restoreSnapshotIfMissing(tempFile('opengtm.db'));
-      await vi.advanceTimersByTimeAsync(9_000);
+      await vi.advanceTimersByTimeAsync(1_500);
       await expect(promise).resolves.toBe(false);
 
       expect(restoreState()).toBe('timeout');
@@ -307,6 +309,38 @@ describe('the hosted database snapshot', () => {
     expect(restoreState()).toBe('none');
     // Nothing was lost, so this instance may upload again.
     expect(persistenceStatus().uploadsAllowed).toBe(true);
+  });
+
+  it('does not upload over a snapshot that another instance stored', async () => {
+    vi.stubEnv('DATABASE_SYNC_URL', 'https://demo.turso.io');
+    const snapshot = sqliteBytes();
+    let storedAt = '2026-01-01T00:00:00.000Z';
+    execute.mockImplementation(async (statement: unknown) => {
+      const sql = typeof statement === 'string' ? statement : (statement as { sql: string }).sql;
+      if (sql.startsWith('SELECT snapshot')) return { rows: [{ snapshot, updated_at: storedAt }] };
+      if (sql.startsWith('SELECT updated_at')) return { rows: [{ updated_at: storedAt }] };
+      return { rows: [] };
+    });
+
+    const { flushPendingSnapshot, persistenceStatus, restoreSnapshotIfMissing, scheduleSnapshot } =
+      await import('../src/database/persistence.js');
+
+    await restoreSnapshotIfMissing(tempFile('opengtm.db'));
+
+    // Another instance stored a newer snapshot after this one restored.
+    storedAt = '2026-02-02T00:00:00.000Z';
+
+    scheduleSnapshot(async () => Buffer.from('database'));
+    expect(await flushPendingSnapshot()).toBe(false);
+
+    const insert = execute.mock.calls.find((call) => {
+      const statement = call[0];
+      const sql = typeof statement === 'string' ? statement : (statement as { sql: string }).sql;
+      return sql.startsWith('INSERT INTO db_snapshot');
+    });
+    // The newer snapshot in the store must survive.
+    expect(insert).toBeUndefined();
+    expect(persistenceStatus().uploadsAllowed).toBe(false);
   });
 
   it('uploads the database after a write', async () => {

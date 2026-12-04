@@ -6,7 +6,7 @@
  * starting". Waiting for it here keeps every page from showing an error for
  * something that is only a moment of starting up.
  */
-const STARTING_TIMEOUT_MS = 90_000;
+const STARTING_TIMEOUT_MS = 150_000;
 const STARTING_RETRY_MS = 2_000;
 
 /**

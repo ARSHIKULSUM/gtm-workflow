@@ -41,8 +41,14 @@ const FLUSH_TIMEOUT_MS = 6_000;
  *
  * The deployment must not depend on a host it cannot reach: an address that
  * does not answer would otherwise keep the application from starting at all.
+ *
+ * The deadline has to be longer than the store really needs. A read of the
+ * snapshot was measured at 34 seconds and at 99 seconds, and a deadline of
+ * eight seconds turned those into a deployment that starts with an empty
+ * database: the workspace looked lost, and the profile that had been saved
+ * was gone from the screen.
  */
-const RESTORE_TIMEOUT_MS = 8_000;
+const RESTORE_TIMEOUT_MS = env.RESTORE_TIMEOUT_MS;
 
 let client: Client | null = null;
 let tableReady = false;
@@ -89,6 +95,18 @@ let lastRestoreTimings: RestoreTimings = emptyTimings();
  * so an instance that did not restore never uploads.
  */
 let uploadsAllowed = true;
+
+/**
+ * The timestamp of the snapshot this instance restored.
+ *
+ * Two instances can hold the same workspace and write to it at the same
+ * time, and the store keeps one snapshot. An instance that restored an
+ * older snapshot must not upload over a newer one, or it replaces work
+ * that another instance did after its own restore with work that may be
+ * older. The timestamp of the snapshot in the store is what makes that
+ * visible.
+ */
+let restoredSnapshotAt: string | null = null;
 
 function emptyTimings(): RestoreTimings {
   return { clientMs: 0, selectMs: 0, writeMs: 0, bytes: 0, transferBytes: 0, deadlineFired: false };
@@ -169,13 +187,28 @@ async function unpackSnapshot(bytes: Buffer): Promise<Buffer> {
   return gunzipAsync(bytes);
 }
 
-async function insertSnapshot(packed: Buffer): Promise<void> {
+async function insertSnapshot(packed: Buffer, updatedAt: string): Promise<void> {
   await (await remote()).execute({
     sql:
       'INSERT INTO ' + SNAPSHOT_TABLE + ' (name, snapshot, updated_at) VALUES (?, ?, ?)'
       + ' ON CONFLICT(name) DO UPDATE SET snapshot = excluded.snapshot, updated_at = excluded.updated_at',
-    args: [SNAPSHOT_NAME, packed, new Date().toISOString()],
+    args: [SNAPSHOT_NAME, packed, updatedAt],
   });
+}
+
+/** The timestamp of the snapshot the store holds, when it holds one. */
+async function storedSnapshotAt(): Promise<string | null> {
+  try {
+    const result = await (await remote()).execute({
+      sql: 'SELECT updated_at FROM ' + SNAPSHOT_TABLE + ' WHERE name = ?',
+      args: [SNAPSHOT_NAME],
+    });
+    const row = result.rows[0] as unknown as { updated_at?: string } | undefined;
+    return row?.updated_at ?? null;
+  } catch (error) {
+    if (isMissingTable(error)) return null;
+    throw error;
+  }
 }
 
 /**
@@ -188,13 +221,24 @@ async function insertSnapshot(packed: Buffer): Promise<void> {
  */
 async function store(bytes: Buffer): Promise<number> {
   const packed = await packSnapshot(bytes);
+  const stored = await storedSnapshotAt();
+  if (stored !== null && restoredSnapshotAt !== null && stored !== restoredSnapshotAt) {
+    // The store holds a snapshot that is not the one this instance restored,
+    // so another instance wrote after that restore. Uploading now would
+    // replace newer work with work that may be older, so this instance
+    // keeps its hands off the store.
+    uploadsAllowed = false;
+    throw new Error('the hosted store holds a newer snapshot, so this instance does not upload');
+  }
+  const updatedAt = new Date().toISOString();
   try {
-    await insertSnapshot(packed);
+    await insertSnapshot(packed, updatedAt);
   } catch (error) {
     if (!isMissingTable(error)) throw error;
     await createTable();
-    await insertSnapshot(packed);
+    await insertSnapshot(packed, updatedAt);
   }
+  restoredSnapshotAt = updatedAt;
   return packed.length;
 }
 
@@ -218,7 +262,7 @@ async function readSnapshotWithTimings(timings: RestoreTimings): Promise<Buffer 
   let result: { rows: unknown[] };
   try {
     result = await store.execute({
-      sql: 'SELECT snapshot FROM ' + SNAPSHOT_TABLE + ' WHERE name = ?',
+      sql: 'SELECT snapshot, updated_at FROM ' + SNAPSHOT_TABLE + ' WHERE name = ?',
       args: [SNAPSHOT_NAME],
     });
   } catch (error) {
@@ -229,8 +273,9 @@ async function readSnapshotWithTimings(timings: RestoreTimings): Promise<Buffer 
     timings.selectMs = Date.now() - selectStart;
   }
 
-  const row = result.rows[0] as unknown as { snapshot: Uint8Array } | undefined;
+  const row = result.rows[0] as unknown as { snapshot: Uint8Array; updated_at?: string } | undefined;
   if (!row) return null;
+  restoredSnapshotAt = row.updated_at ?? null;
   const stored = Buffer.from(row.snapshot);
   timings.transferBytes = stored.length;
   const bytes = await unpackSnapshot(stored);
@@ -279,6 +324,7 @@ export async function restoreSnapshotIfMissing(dbFile: string): Promise<boolean>
   lastRestore = 'none';
   lastRestoreTimings = emptyTimings();
   uploadsAllowed = true;
+  restoredSnapshotAt = null;
   if (!isSyncEnabled || dbFile === ':memory:') return false;
   try {
     if (fs.existsSync(dbFile) && fs.statSync(dbFile).size > 0) return false;
