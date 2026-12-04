@@ -109,16 +109,32 @@ function recordHiringSignal(
     .filter((role) => role.title && role.url)
     .map((role) => ({ title: role.title, url: role.url, publishedAt: role.publishedAt }));
   if (!jobs.length) return;
+  const candidate = hiringCandidate(jobs, 1);
+  if (!candidate) return;
+
   const known = db
     .select()
     .from(schema.buyingSignals)
     .where(eq(schema.buyingSignals.companyId, companyId))
     .all()
     .find((row) => row.sourceUrl === jobs[0]?.url && row.status !== 'superseded');
-  if (known) return;
-
-  const candidate = hiringCandidate(jobs, 1);
-  if (!candidate) return;
+  if (known) {
+    // The wording of a signal is derived from the postings, so a run that
+    // knows more about the company rewrites it. A signal that a human has
+    // looked at is never rewritten.
+    if (known.status !== 'new') return;
+    db.update(schema.buyingSignals)
+      .set({
+        title: candidate.title,
+        description: candidate.description,
+        evidence: candidate.evidence,
+        publishedAt: candidate.publishedAt,
+        interpretation: interpretationFor(candidate),
+      })
+      .where(eq(schema.buyingSignals.id, known.id))
+      .run();
+    return;
+  }
 
   const context = {
     targetDepartments: icp.departments ?? [],
