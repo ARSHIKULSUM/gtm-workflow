@@ -45,6 +45,13 @@ export interface DiscoveryReport {
   actualCostUsd: number;
   /** What the free job boards contributed. */
   jobBoards?: { postings: number; companies: number; withDomain: number; revenueCompanies: number; boards: string[] };
+  /** Why candidates did not reach the workspace. This is what the ICP filtered. */
+  skips?: {
+    excludedByRule: number;
+    outsideEmployeeRange: number;
+    withoutDomain: number;
+    alreadyKnown: number;
+  };
 }
 
 function matchesExclusions(company: DiscoveredCompany, excludedIndustries: string[], excludedTypes: string[]): boolean {
@@ -233,6 +240,7 @@ export async function discoverCompanies(options: CompanyDiscoveryOptions): Promi
   };
 
   const raw: DiscoveredCompany[] = [];
+  const skips = { excludedByRule: 0, outsideEmployeeRange: 0, withoutDomain: 0, alreadyKnown: 0 };
 
   if (isApolloAvailable()) {
     try {
@@ -335,6 +343,7 @@ export async function discoverCompanies(options: CompanyDiscoveryOptions): Promi
   }
 
   report.rawResults = raw.length;
+  report.skips = skips;
   // The limit of the run is applied after this, so the candidates are ranked
   // first: the run keeps the companies that fit the ICP best.
   raw.sort((a, b) => candidateScore(b) - candidateScore(a));
@@ -344,14 +353,17 @@ export async function discoverCompanies(options: CompanyDiscoveryOptions): Promi
     if (report.companyIds.length >= options.count) break;
     if (matchesExclusions(company, icp.excludedIndustries ?? [], icp.excludedCompanyTypes ?? [])) {
       report.skipped += 1;
+      skips.excludedByRule += 1;
       continue;
     }
     if (!withinEmployeeRange(company, icp.employeeMin, icp.employeeMax)) {
       report.skipped += 1;
+      skips.outsideEmployeeRange += 1;
       continue;
     }
     if (!company.domain && !company.linkedinUrl) {
       report.skipped += 1;
+      skips.withoutDomain += 1;
       log.debug('skipping company without a domain or a company page', { name: company.name });
       continue;
     }
@@ -415,6 +427,7 @@ export async function discoverCompanies(options: CompanyDiscoveryOptions): Promi
       );
     } else {
       report.skipped += 1;
+      skips.alreadyKnown += 1;
     }
     if (decision.action !== 'skipped') {
       recordHiringSignal(decision.id, company.name, hiringSignals, icp);

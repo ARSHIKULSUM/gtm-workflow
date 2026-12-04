@@ -90,6 +90,17 @@ export default function IcpListPage() {
     }
   };
 
+  const [report, setReport] = useState<{
+    created: number;
+    matched: number;
+    skipped: number;
+    rawResults: number;
+    providers: string[];
+    estimatedCostUsd: number;
+    actualCostUsd: number;
+    skips?: { excludedByRule: number; outsideEmployeeRange: number; withoutDomain: number; alreadyKnown: number };
+  } | null>(null);
+
   const runDiscovery = async (icpId: string, mode: 'job' | 'sync'): Promise<void> => {
     setBusy(icpId + mode);
     setError(null);
@@ -98,11 +109,21 @@ export default function IcpListPage() {
       if (mode === 'job') {
         await apiSend('/api/discovery/companies', 'POST', { icpId, count: 20, providers });
       } else {
-        const data = await apiSend<{ report: { estimatedCostUsd: number; actualCostUsd: number } }>(
+        const data = await apiSend<{ report: {
+          created: number;
+          matched: number;
+          skipped: number;
+          rawResults: number;
+          providers: string[];
+          estimatedCostUsd: number;
+          actualCostUsd: number;
+          skips?: { excludedByRule: number; outsideEmployeeRange: number; withoutDomain: number; alreadyKnown: number };
+        } }>(
           '/api/discovery/companies/run',
           'POST',
           { icpId, count: 10, providers },
         );
+        setReport(data.report);
         setRunCost((current) => ({
           ...current,
           [icpId]: { estimatedUsd: data.report.estimatedCostUsd, actualUsd: data.report.actualCostUsd },
@@ -166,7 +187,23 @@ export default function IcpListPage() {
           </p>
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            {report ? (
+            <div className="mb-4 rounded-md border border-ink-200 bg-ink-50 px-4 py-3 text-sm text-ink-700">
+              <p className="font-medium text-ink-800">
+                {report.created} new companies, {report.matched} already known, {report.skipped} filtered out of {report.rawResults} candidates
+                {report.providers.length ? ' (via ' + report.providers.join(', ') + ')' : ''}
+              </p>
+              {report.skips ? (
+                <p className="mt-1 text-xs text-ink-500">
+                  The ICP filtered: {report.skips.excludedByRule} by an excluded rule,{' '}
+                  {report.skips.outsideEmployeeRange} outside the employee range,{' '}
+                  {report.skips.withoutDomain} without a domain, {report.skips.alreadyKnown} already in the workspace.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <table className="table">
               <thead>
                 <tr>
                   <th>Name</th><th>Criteria</th><th>Target roles</th><th>Paid sources</th><th>Actions</th>
