@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import { db, schema } from '../database/client.js';
 import { persistenceStatus } from '../database/persistence.js';
 import { providerStatus, env } from '../config/env.js';
@@ -282,12 +282,18 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const technologies = db.select().from(schema.companyTechnologies).where(eq(schema.companyTechnologies.companyId, id)).all();
     const evidence = listFieldEvidence('company', id);
     const contacts = db.select().from(schema.contacts).where(eq(schema.contacts.companyId, id)).all();
+    const signals = db
+      .select()
+      .from(schema.buyingSignals)
+      .where(and(eq(schema.buyingSignals.companyId, id), ne(schema.buyingSignals.status, 'superseded')))
+      .orderBy(desc(schema.buyingSignals.priorityScore))
+      .all();
     const qualification = db
       .select()
       .from(schema.qualificationScores)
       .where(and(eq(schema.qualificationScores.companyId, id), eq(schema.qualificationScores.isCurrent, true)))
       .all();
-    return { company, technologies, evidence, contacts, qualification };
+    return { company, technologies, evidence, contacts, signals, qualification };
   });
 
   app.patch('/api/companies/:id', async (request, reply) => {

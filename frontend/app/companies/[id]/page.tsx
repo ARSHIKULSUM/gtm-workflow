@@ -11,6 +11,22 @@ interface Technology {
   id: string; name: string; category: string | null; source: string; sourceUrl: string | null; confidence: number; evidence: string | null; detectedAt: string;
 }
 
+interface BuyingSignal {
+  id: string;
+  signalType: string;
+  title: string;
+  description: string | null;
+  evidence: string | null;
+  sourceUrl: string | null;
+  sourceTitle: string | null;
+  publishedAt: string | null;
+  priorityScore: number;
+  confidence: number;
+  relevanceScore: number;
+  recencyScore: number;
+  interpretation: string | null;
+}
+
 const EDITABLE_FIELDS = ['description', 'industry', 'subIndustry', 'headquarters', 'country', 'employeeCount', 'website', 'careersUrl', 'linkedinUrl', 'fundingStage'];
 
 export default function CompanyDetailPage() {
@@ -20,6 +36,7 @@ export default function CompanyDetailPage() {
   const [technologies, setTechnologies] = useState<Technology[]>([]);
   const [evidence, setEvidence] = useState<FieldEvidence[]>([]);
   const [contacts, setContacts] = useState<{ id: string; fullName: string; jobTitle: string | null }[]>([]);
+  const [signals, setSignals] = useState<BuyingSignal[]>([]);
   const [icps, setIcps] = useState<IcpProfile[]>([]);
   const [selectedIcp, setSelectedIcp] = useState('');
   const [message, setMessage] = useState<string | null>(null);
@@ -29,13 +46,18 @@ export default function CompanyDetailPage() {
 
   const load = async (): Promise<void> => {
     try {
-      const data = await apiGet<{ company: Company; technologies: Technology[]; evidence: FieldEvidence[]; contacts: { id: string; fullName: string; jobTitle: string | null }[] }>(
-        '/api/companies/' + companyId,
-      );
+      const data = await apiGet<{
+        company: Company;
+        technologies: Technology[];
+        evidence: FieldEvidence[];
+        contacts: { id: string; fullName: string; jobTitle: string | null }[];
+        signals: BuyingSignal[];
+      }>('/api/companies/' + companyId);
       setCompany(data.company);
       setTechnologies(data.technologies);
       setEvidence(data.evidence);
       setContacts(data.contacts);
+      setSignals(data.signals ?? []);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -145,6 +167,37 @@ export default function CompanyDetailPage() {
             </ul>
           )}
           <p className="mt-3 text-xs text-ink-400">Detection on the public website does not prove internal usage.</p>
+        </div>
+
+        <div className="card p-4">
+          <h2 className="card-title">Buying signals</h2>
+          {signals.length === 0 ? (
+            <p className="mt-3 text-sm text-ink-400">
+              No signals yet. A company that opens a revenue role gets a hiring signal.
+            </p>
+          ) : (
+            <ul className="mt-3 space-y-3 text-sm">
+              {signals.map((signal) => (
+                <li key={signal.id} className="border-b border-ink-100 pb-3 last:border-0 last:pb-0">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-medium text-ink-800">{signal.title}</span>
+                    <span className="text-xs tabular-nums text-ink-500">priority {signal.priorityScore}</span>
+                  </div>
+                  {signal.description ? <p className="mt-1 text-xs text-ink-600">{signal.description}</p> : null}
+                  {signal.evidence ? <p className="mt-1 text-xs text-ink-500">{signal.evidence}</p> : null}
+                  {signal.interpretation ? <p className="mt-1 text-[11px] italic text-ink-400">{signal.interpretation}</p> : null}
+                  <p className="mt-1 text-[11px] text-ink-400">
+                    {signal.signalType.replace(/_/g, ' ')} - confidence {signal.confidence} - relevance {signal.relevanceScore} - recency {signal.recencyScore}
+                  </p>
+                  {signal.sourceUrl ? (
+                    <a href={signal.sourceUrl} target="_blank" rel="noreferrer noopener" className="mt-1 block truncate text-[11px] text-ink-600 underline">
+                      {signal.sourceTitle ?? signal.sourceUrl}
+                    </a>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div className="card p-4">
