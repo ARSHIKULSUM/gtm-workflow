@@ -10,7 +10,7 @@ import { getOverview } from '../modules/dashboard/dashboard.js';
 import { exportCompanies, exportContacts } from '../modules/export/export.js';
 import { qualifyContact } from '../modules/qualification/qualification.js';
 import { enrichCompany, enrichContact } from '../modules/enrichment/enrichment.js';
-import { apolloRateLimitResetsInMs, isApolloAvailable, isApolloRateLimited } from '../integrations/apollo/apollo.js';
+import { apolloRateLimitResetsInMs, areApolloCreditsExhausted, isApolloAvailable, isApolloRateLimited } from '../integrations/apollo/apollo.js';
 import { discoverCompanies } from '../modules/discovery/company-discovery.js';
 import { evaluateProfile, coverageReport, evaluationsForCompany, evaluateAndStore } from '../modules/icp/evaluation.js';
 import { detectNegativeSignals, companiesWithoutCareersPage } from '../modules/signals/negative.js';
@@ -270,12 +270,19 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const enriched: { id: string; name: string; fields: number }[] = [];
     const failed: { id: string; name: string; error: string }[] = [];
     let rateLimited = false;
+    let creditsExhausted = false;
     for (const company of batch) {
       if (Date.now() > deadlineAt) break;
       // Apollo refuses the calls when the limit of the plan is spent, so the
       // run stops instead of asking against a closed door.
       if (isApolloRateLimited()) {
         rateLimited = true;
+        break;
+      }
+      // The credits of the billing cycle are spent: every company would be
+      // asked for nothing.
+      if (areApolloCreditsExhausted()) {
+        creditsExhausted = true;
         break;
       }
       try {
@@ -307,6 +314,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       processed: enriched.length + failed.length,
       budgetExhausted: Date.now() > deadlineAt,
       rateLimited,
+      creditsExhausted,
       apolloResetsInMs: apolloRateLimitResetsInMs(),
       icpId,
     };

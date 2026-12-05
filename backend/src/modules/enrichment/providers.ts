@@ -100,11 +100,17 @@ export class ApolloProvider implements EnrichmentProvider {
     if (!isApolloAvailable()) return [];
     // The plan limit is spent: asking again would only cost time.
     if (isApolloRateLimited()) return [];
-    const organization = await enrichCompanyOnApollo({
+    const outcome = await enrichCompanyOnApollo({
       domain: company.domain,
       linkedinUrl: company.linkedinUrl,
       name: company.name,
     });
+    if (outcome.status === 'credits' || outcome.status === 'rate_limited' || outcome.status === 'error') {
+      // Nothing was answered, so the company is asked again when Apollo can
+      // answer. Marking it now would lose the company for good.
+      return [];
+    }
+    const organization = outcome.status === 'ok' ? outcome.organization : null;
     // The company was asked about, so it is not asked again. Apollo does not
     // know every company, and every question costs a credit.
     if (!company.apolloCheckedAt) {

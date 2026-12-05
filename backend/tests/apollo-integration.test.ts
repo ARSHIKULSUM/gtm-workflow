@@ -161,12 +161,13 @@ describe('the Apollo integration', () => {
   });
 
   it('reads the fields the search does not answer from the enrichment', async () => {
-    const organization = await enrichCompanyOnApollo({ domain: 'opengtm-testco.test' });
+    const outcome = await enrichCompanyOnApollo({ domain: 'opengtm-testco.test' });
 
-    expect(organization).not.toBeNull();
-    expect(organization?.id).toBe('apollo_org_1');
-    expect(organization?.latest_funding_stage).toBe('Series A');
-    expect(organization?.annual_revenue).toBe(6000000);
+    expect(outcome.status).toBe('ok');
+    if (outcome.status !== 'ok') return;
+    expect(outcome.organization.id).toBe('apollo_org_1');
+    expect(outcome.organization.latest_funding_stage).toBe('Series A');
+    expect(outcome.organization.annual_revenue).toBe(6000000);
   });
 
   it('fills the fields the criteria engine could not judge', async () => {

@@ -35,8 +35,21 @@ const APOLLO_MIN_DELAY_MS = 1250;
  */
 let rateLimitedUntil: number | null = null;
 
+/** Whether the credits of the billing cycle are spent. */
+let creditsExhausted = false;
+
 export function isApolloRateLimited(): boolean {
   return rateLimitedUntil !== null && rateLimitedUntil > Date.now();
+}
+
+/**
+ * Whether the lead credits of the billing cycle are spent.
+ *
+ * Apollo answers 422 when the credits are gone. Nothing was looked up then,
+ * so the companies are asked again when the cycle turns over.
+ */
+export function areApolloCreditsExhausted(): boolean {
+  return creditsExhausted;
 }
 
 /** The moment the limit of the plan is expected to be over. */
@@ -87,7 +100,7 @@ async function request(
   method: 'GET' | 'POST',
   path: string,
   body?: Record<string, unknown>,
-): Promise<any> {
+): Promise<{ status: number; body: any }> {
   const res = await httpRequest({
     provider: 'apollo',
     operation: path,
@@ -110,15 +123,20 @@ async function request(
       // turns over on the hour, so the calls are expected to work again then.
       rateLimitedUntil = Date.now() + 55 * 60 * 1000;
       log.warn('apollo refused the call, the plan limit is spent', { path: path, status: res.status });
+    } else if (res.status === 422) {
+      // The credits of the billing cycle are spent. Nothing was answered, so
+      // the company is not marked as known and it is asked again later.
+      creditsExhausted = true;
+      log.warn('apollo has no credits left for this billing cycle', { path: path, status: res.status });
     } else {
       log.warn('apollo request failed', { path: path, status: res.status });
     }
-    return null;
+    return { status: res.status, body: null };
   }
   try {
-    return JSON.parse(res.body);
+    return { status: res.status, body: JSON.parse(res.body) };
   } catch {
-    return null;
+    return { status: res.status, body: null };
   }
 }
 
@@ -239,7 +257,7 @@ export async function searchCompaniesOnApollo(
 
   if (criteria.industry) body.organization_industries = [criteria.industry];
 
-  const data = await request('POST', '/organizations/search', body);
+  const { body: data } = await request('POST', '/organizations/search', body);
   const organizations = (data && data.organizations) || [];
   return organizations.map((organization: any) => toDiscoveredCompany(organization));
 }
@@ -252,12 +270,19 @@ export async function searchCompaniesOnApollo(
  * technologies. It is asked for by domain, because that is the one key every
  * company in the workspace has.
  */
+export type ApolloEnrichOutcome =
+  | { status: 'ok'; organization: ApolloOrganization }
+  | { status: 'not_found' }
+  | { status: 'credits' }
+  | { status: 'rate_limited' }
+  | { status: 'error' };
+
 export async function enrichCompanyOnApollo(input: {
   domain?: string | null;
   linkedinUrl?: string | null;
   name?: string | null;
-}): Promise<ApolloOrganization | null> {
-  if (!isApolloAvailable()) return null;
+}): Promise<ApolloEnrichOutcome> {
+  if (!isApolloAvailable()) return { status: 'error' };
   const params = new URLSearchParams();
   const domain = firstString(input.domain);
   const linkedinUrl = firstString(input.linkedinUrl);
@@ -265,16 +290,21 @@ export async function enrichCompanyOnApollo(input: {
   else if (linkedinUrl) params.set('linkedin_url', linkedinUrl);
   else {
     const name = firstString(input.name);
-    if (!name) return null;
+    if (!name) return { status: 'error' };
     params.set('name', name);
   }
-  if (!params.toString()) return null;
+  if (!params.toString()) return { status: 'error' };
 
-  const data = await request('GET', '/organizations/enrich?' + params.toString());
-  const organization = data && (data.organization ?? data.data ?? data);
-  if (!organization || typeof organization !== 'object') return null;
-  if (!firstString((organization as ApolloOrganization).id)) return null;
-  return organization as ApolloOrganization;
+  const { status, body } = await request('GET', '/organizations/enrich?' + params.toString());
+  if (status === 404) return { status: 'not_found' };
+  if (status === 422) return { status: 'credits' };
+  if (status === 429) return { status: 'rate_limited' };
+  if (status !== 200) return { status: 'error' };
+
+  const organization = body && (body.organization ?? body.data ?? body);
+  if (!organization || typeof organization !== 'object') return { status: 'not_found' };
+  if (!firstString((organization as ApolloOrganization).id)) return { status: 'not_found' };
+  return { status: 'ok', organization: organization as ApolloOrganization };
 }
 
 /**
@@ -285,7 +315,7 @@ export async function enrichCompanyOnApollo(input: {
  */
 export async function getApolloJobPostings(organizationId: string): Promise<ApolloJobPosting[]> {
   if (!isApolloAvailable() || !organizationId) return [];
-  const data = await request('GET', '/organizations/' + encodeURIComponent(organizationId) + '/job_postings');
+  const { body: data } = await request('GET', '/organizations/' + encodeURIComponent(organizationId) + '/job_postings');
   const postings = (data && data.organization_job_postings) || [];
   const out: ApolloJobPosting[] = [];
   for (const posting of postings) {
@@ -323,7 +353,7 @@ export async function searchPeopleOnApollo(
     page: '1',
     per_page: String(Math.min(Math.max(limit, 1), 100)),
   });
-  const data = await request('GET', '/mixed_people/organization_top_people?' + params.toString());
+  const { body: data } = await request('GET', '/mixed_people/organization_top_people?' + params.toString());
   const people = (data && data.people) || [];
   return people
     .map((person: any) => {
