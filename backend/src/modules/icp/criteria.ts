@@ -126,11 +126,58 @@ function normalizeStage(value: string | null | undefined): string {
     .replace(/_round$/, '');
 }
 
-function stageMatches(observed: string | null | undefined, expected: string | null | undefined): boolean {
+/**
+ * The stages of a company, from the first money to the last.
+ *
+ * The order is what makes "Series A or later" a question with an answer: a
+ * company that raised more money sits further along the line.
+ */
+const STAGE_ORDER = [
+  'bootstrap',
+  'pre_seed',
+  'seed',
+  'series_a',
+  'series_b',
+  'series_c',
+  'series_d',
+  'series_e',
+  'series_f',
+  'ipo',
+];
+
+/** Where a stage sits on the line, when it is a stage the line knows. */
+function stageRank(value: string | null | undefined): number {
+  const key = normalizeStage(value);
+  if (!key) return -1;
+  const index = STAGE_ORDER.indexOf(key);
+  if (index >= 0) return index;
+  // A stage the line does not name is still a stage, and it is not on the
+  // line, so it cannot be ordered against one.
+  return -1;
+}
+
+/**
+ * Whether the stage of a company answers the stage a profile asks for.
+ *
+ * "exact" asks for that stage and no other. "or_later" also accepts every
+ * stage after it, because a company that raised more money is still the
+ * company the profile is looking for. The other way round is never true: a
+ * company that raised less is not a company at Series A.
+ */
+function stageMatches(
+  observed: string | null | undefined,
+  expected: string | null | undefined,
+  mode: 'exact' | 'or_later' = 'or_later',
+): boolean {
   const left = normalizeStage(observed);
   const right = normalizeStage(expected);
   if (!left || !right) return false;
-  return left === right;
+  if (left === right) return true;
+  if (mode === 'exact') return false;
+  const observedRank = stageRank(observed);
+  const expectedRank = stageRank(expected);
+  if (observedRank < 0 || expectedRank < 0) return false;
+  return observedRank >= expectedRank;
 }
 
 /**
@@ -486,14 +533,16 @@ export function companyCriteria(
         ),
       );
     } else {
-      const ok = stageMatches(company.fundingStage, icp.fundingStage);
+      const stageMode = icp.fundingStageMode === 'exact' ? 'exact' : 'or_later';
+      const ok = stageMatches(company.fundingStage, icp.fundingStage, stageMode);
+      const wanted = stageMode === 'exact' ? icp.fundingStage : icp.fundingStage + ' or later';
       out.push(
         verdict(
           'fundingStage',
           'Funding stage match',
           'company',
           ok ? 'pass' : 'fail',
-          'the company is at ' + company.fundingStage + (ok ? ', which matches ' : ', which does not match ') + icp.fundingStage,
+          'the company is at ' + company.fundingStage + (ok ? ', which matches ' : ', which does not match ') + wanted,
           weightOf(weights, 'fundingStage'),
           company.fundingStage,
           icp.fundingStage,
@@ -844,7 +893,33 @@ export function evaluateCompany(
   const score = possible > 0 ? Math.round((earned / possible) * 100) : 0;
 
   const exclusion = criteria.find((c) => c.exclusion && c.status === 'fail') ?? null;
-  const verdict: EvaluationVerdict = exclusion || failed > 0 ? 'no_match' : unknown > 0 ? 'needs_more_data' : 'match';
+
+  // How a company is matched.
+  //
+  // "strict" asks every criterion of the profile to pass, so one missing
+  // fact keeps the company out. "scored" asks that no criterion failed and
+  // that the company earned enough of the weight: a company that matches
+  // everything that is known about it is a match, and the companies that
+  // miss a criterion are still out.
+  const mode = icp.matchMode === 'strict' ? 'strict' : 'scored';
+  const threshold = typeof icp.matchThreshold === 'number' && icp.matchThreshold > 0 ? icp.matchThreshold : 70;
+
+  let verdict: EvaluationVerdict;
+  if (exclusion || failed > 0) {
+    // A rule the company breaks, or a criterion it fails, keeps it out.
+    verdict = 'no_match';
+  } else if (mode === 'strict') {
+    verdict = unknown > 0 ? 'needs_more_data' : 'match';
+  } else if (possible === 0) {
+    // The profile asks for nothing, so there is nothing to fail and nothing
+    // to earn: the company matches.
+    verdict = 'match';
+  } else {
+    // The company failed nothing. It is a match when it earned enough of the
+    // weight, and it needs more data when the missing facts are what is
+    // holding it below the line.
+    verdict = score >= threshold ? 'match' : unknown > 0 ? 'needs_more_data' : 'no_match';
+  }
 
   return {
     icpId: icp.id,

@@ -22,6 +22,13 @@ export const icpProfiles = sqliteTable(
     revenueMax: real('revenue_max'),
     companyStage: text('company_stage'),
     fundingStage: text('funding_stage'),
+    // How a company is matched: every criterion has to pass, or no criterion
+    // may fail and the score has to reach the threshold.
+    matchMode: text('match_mode').notNull().default('scored'),
+    matchThreshold: integer('match_threshold').notNull().default(70),
+    // Whether a profile that asks for a funding stage also accepts a later
+    // one.
+    fundingStageMode: text('funding_stage_mode').notNull().default('or_later'),
     businessModel: text('business_model'),
     technologies: text('technologies', { mode: 'json' }).$type<string[]>().notNull().default([]),
     keywords: text('keywords', { mode: 'json' }).$type<string[]>().notNull().default([]),
@@ -69,6 +76,11 @@ export const companies = sqliteTable(
     careersUrl: text('careers_url'),
     careersCheckedAt: text('careers_checked_at'),
     careersCheckStatus: text('careers_check_status'),
+    // When the roles on the careers page of the company were read, what the
+    // page said, and how many revenue roles it named.
+    careersRolesAt: text('careers_roles_at'),
+    careersRolesStatus: text('careers_roles_status'),
+    careersRolesCount: integer('careers_roles_count'),
     apolloOrganizationId: text('apollo_organization_id'),
     apolloCheckedAt: text('apollo_checked_at'),
     companyStatus: text('company_status'),

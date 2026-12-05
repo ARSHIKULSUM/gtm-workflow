@@ -62,6 +62,19 @@ export interface IcpInput {
   revenueMax?: number | null;
   companyStage?: string | null;
   fundingStage?: string | null;
+  /**
+   * How a company is matched: "strict" asks every criterion to pass,
+   * "scored" asks that no criterion failed and that the score reaches the
+   * threshold.
+   */
+  matchMode?: string | null;
+  /** The score a company has to reach to be a match, when the mode is scored. */
+  matchThreshold?: number | null;
+  /**
+   * Whether a profile that asks for a funding stage also accepts a later
+   * one: "or_later" or "exact".
+   */
+  fundingStageMode?: string | null;
   businessModel?: string | null;
   technologies?: ListInput;
   keywords?: ListInput;
@@ -110,6 +123,9 @@ export function createIcp(input: IcpInput): typeof schema.icpProfiles.$inferSele
       revenueMax: input.revenueMax ?? null,
       companyStage: input.companyStage ?? null,
       fundingStage: input.fundingStage ?? null,
+      matchMode: input.matchMode === 'strict' ? 'strict' : 'scored',
+      matchThreshold: typeof input.matchThreshold === 'number' && input.matchThreshold > 0 ? Math.round(input.matchThreshold) : 70,
+      fundingStageMode: input.fundingStageMode === 'exact' ? 'exact' : 'or_later',
       businessModel: input.businessModel ?? null,
       technologies: toList(input.technologies),
       keywords: toList(input.keywords),
@@ -152,6 +168,14 @@ export function updateIcp(id: string, input: Partial<IcpInput>): typeof schema.i
   for (const [key, value] of Object.entries(input)) {
     if (key === 'weights') {
       patch.weights = { ...defaultWeights(), ...(existing.weights ?? {}), ...((value as Record<string, number>) ?? {}) };
+      continue;
+    }
+    if (key === 'matchMode') {
+      patch.matchMode = value === 'strict' ? 'strict' : 'scored';
+      continue;
+    }
+    if (key === 'fundingStageMode') {
+      patch.fundingStageMode = value === 'exact' ? 'exact' : 'or_later';
       continue;
     }
     if (value === undefined) continue;

@@ -47,6 +47,12 @@ export function configureApp(app: FastifyInstance): void {
   // A write is only reported as done once the database is in the hosted
   // store, so the answer waits for the upload. The upload is bounded and a
   // failure never breaks the answer.
+  //
+  // The store is written at most once every half a minute, because a run
+  // that writes hundreds of rows would otherwise fill the store with a queue
+  // of uploads and the next cold start would not be able to read it. A write
+  // that arrives between two uploads stays pending and goes up with the next
+  // one; /api/health says when the store was last written.
   app.addHook('onSend', async (request, reply, payload) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       await flushPendingSnapshot();

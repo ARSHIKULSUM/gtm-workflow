@@ -216,6 +216,15 @@ export async function enrichCompany(
         const revenueJobs = postings
           .filter((posting) => isRevenueRole(posting.title))
           .map((posting) => ({ title: posting.title, url: posting.url, publishedAt: posting.postedAt }));
+        // The page has been read here, so the sweep does not read it again.
+        db.update(schema.companies)
+          .set({
+            careersRolesAt: new Date().toISOString(),
+            careersRolesStatus: postings.length ? 'read' : 'no_roles',
+            careersRolesCount: revenueJobs.length,
+          })
+          .where(eq(schema.companies.id, companyId))
+          .run();
         if (revenueJobs.length) {
           recordHiringSignal(
             companyId,

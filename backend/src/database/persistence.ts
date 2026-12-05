@@ -38,6 +38,18 @@ const GZIP_MAGIC = Buffer.from([0x1f, 0x8b]);
 
 /** The upload waits a moment, so a burst of writes costs one upload. */
 const FLUSH_DEBOUNCE_MS = 1_000;
+/**
+ * The shortest time between two uploads of the snapshot.
+ *
+ * Every write used to schedule an upload on its own, and a run that writes
+ * hundreds of rows (a sweep of sixty careers pages) uploaded the whole
+ * database again and again. That filled the hosted store with a queue of
+ * five-megabyte writes, and a cold start that read the store while the queue
+ * was busy waited for minutes and gave up: the deployment came up with an
+ * empty database. One upload every half a minute is enough to keep the
+ * workspace safe and leaves the store readable.
+ */
+const MIN_UPLOAD_INTERVAL_MS = 30_000;
 /** A request never waits longer than this for the upload. */
 /**
  * How long a write waits for the upload of the snapshot.
@@ -71,6 +83,8 @@ let queue: Promise<void> = Promise.resolve();
 let lastStoredAt: string | null = null;
 let lastStoredBytes = 0;
 let lastStoredTransferBytes = 0;
+/** When the last upload finished, so the next one waits its turn. */
+let lastUploadFinishedAt = 0;
 
 /** What happened to the stored snapshot the last time the application started. */
 export type RestoreState = 'none' | 'restored' | 'ignored' | 'timeout' | 'failed';
@@ -440,6 +454,7 @@ export function restoreTimings(): RestoreTimings {
 export async function writeSnapshot(bytes: Buffer): Promise<void> {
   if (!isSyncEnabled || !uploadsAllowed) return;
   const transferBytes = await store(bytes);
+  lastUploadFinishedAt = Date.now();
   lastStoredAt = new Date().toISOString();
   lastStoredBytes = bytes.length;
   lastStoredTransferBytes = transferBytes;
@@ -569,6 +584,20 @@ export function scheduleSnapshot(backup: () => Promise<Buffer>): void {
 }
 
 /**
+ * Send the pending backup when the turn comes.
+ *
+ * The timer is not unref'd: a timer that the event loop may skip is a timer
+ * that may never fire, and an upload that never runs is a write that is never
+ * stored.
+ */
+function scheduleFlushAfter(delayMs: number): void {
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = setTimeout(() => {
+    void flushPendingSnapshot();
+  }, Math.max(0, delayMs));
+}
+
+/**
  * Upload the database now and wait for it.
  *
  * The upload is awaited before the answer goes out, so a write is only
@@ -584,30 +613,50 @@ export async function flushPendingSnapshot(timeoutMs: number = FLUSH_TIMEOUT_MS)
       clearTimeout(flushTimer);
       flushTimer = null;
     }
-    if (pendingBackup) {
-      const backup = pendingBackup;
-      pendingBackup = null;
-      const work = enqueue(async () => {
-        const bytes = await backup();
+    // An upload that is already running is waited for first: the store takes
+    // the writes one after the other, and two uploads at the same time is
+    // what fills it with a queue.
+    const running = inFlight;
+    if (running) {
+      try {
+        await withTimeout(running, Math.max(1, deadline - Date.now()));
+        stored = true;
+      } catch (error) {
+        // A failed upload never breaks a request: the write stays in the local
+        // database and the next write uploads it again.
+        log.warn('could not store the database snapshot', { err: String(error) });
+        break;
+      }
+      continue;
+    }
+    if (!pendingBackup) break;
+    // The store is written at most once every half a minute.
+    //
+    // When the last upload was recent, the backup waits for its turn instead
+    // of going up right away. The backup is kept, so the write is not lost:
+    // the timer below sends it when the turn comes.
+    const wait = MIN_UPLOAD_INTERVAL_MS - (Date.now() - lastUploadFinishedAt);
+    if (wait > 0) {
+      scheduleFlushAfter(wait);
+      break;
+    }
+    const backup = pendingBackup;
+    pendingBackup = null;
+    const work = enqueue(async () => {
+      const bytes = await backup();
+      try {
         const transferBytes = await store(bytes);
         lastStoredAt = new Date().toISOString();
         lastStoredBytes = bytes.length;
         lastStoredTransferBytes = transferBytes;
         log.info('database snapshot stored', { bytes: bytes.length, transferBytes });
-      });
-      track(work);
-    }
-    const target = inFlight;
-    if (!target) break;
-    try {
-      await withTimeout(target, Math.max(1, deadline - Date.now()));
-      stored = true;
-    } catch (error) {
-      // A failed upload never breaks a request: the write stays in the local
-      // database and the next write uploads it again.
-      log.warn('could not store the database snapshot', { err: String(error) });
-      break;
-    }
+      } finally {
+        // The turn is used up whether the upload worked or not, so a store
+        // that keeps refusing does not turn into a loop of uploads.
+        lastUploadFinishedAt = Date.now();
+      }
+    });
+    track(work);
   }
   return stored;
 }

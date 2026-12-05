@@ -13,6 +13,12 @@ export interface IcpProfile {
   revenueMax: number | null;
   companyStage: string | null;
   fundingStage: string | null;
+  /** "strict" asks every criterion to pass, "scored" asks for the threshold. */
+  matchMode: string;
+  /** The score a company has to reach to be a match, when the mode is scored. */
+  matchThreshold: number;
+  /** "or_later" also accepts a later stage, "exact" only that stage. */
+  fundingStageMode: string;
   businessModel: string | null;
   technologies: string[];
   keywords: string[];

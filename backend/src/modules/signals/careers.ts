@@ -1,4 +1,5 @@
 import { logger } from '../../utils/logger.js';
+import { eq } from 'drizzle-orm';
 import { db, schema } from '../../database/client.js';
 import { httpRequest } from '../../integrations/http/client.js';
 import { extractJobPostings } from '../../integrations/research/website.js';
@@ -15,8 +16,10 @@ export interface CareersRolesReport {
   withRoles: number;
   /** How many companies got a hiring signal. */
   signals: number;
-  /** How many careers pages are left. */
+  /** How many careers pages are left to read. */
   remaining: number;
+  /** How many pages were read in this run and had been read before. */
+  alreadyRead: number;
   errors: string[];
 }
 
@@ -37,13 +40,22 @@ export async function recordCareersPageRoles(
 ): Promise<CareersRolesReport> {
   const limit = Math.max(1, Math.min(options.limit ?? 40, 200));
   const icp = options.icpId ? getIcp(options.icpId) : null;
-  const companies = db
+  const all = db
     .select()
     .from(schema.companies)
     .all()
     .filter((company) => !company.mergedIntoId && Boolean(company.careersUrl));
 
-  const report: CareersRolesReport = { checked: 0, withRoles: 0, signals: 0, remaining: 0, errors: [] };
+  // A page that has been read is not read again.
+  //
+  // The sweep used to start at the same company every round, because nothing
+  // said which pages had been read already. It read the same sixty pages five
+  // times and never reached the other five hundred. The date of the read is
+  // what says a page has been seen.
+  const alreadyRead = all.filter((company) => Boolean(company.careersRolesAt)).length;
+  const companies = all.filter((company) => !company.careersRolesAt);
+
+  const report: CareersRolesReport = { checked: 0, withRoles: 0, signals: 0, remaining: 0, alreadyRead, errors: [] };
 
   for (const company of companies) {
     if (report.checked >= limit) break;
@@ -62,9 +74,17 @@ export async function recordCareersPageRoles(
       });
       if (!res.ok) {
         report.errors.push(company.name + ': the page answered ' + res.status);
+        // A page that answered with an error was still read. It is marked so
+        // the sweep moves on and does not spend every round on the same
+        // broken pages.
+        markRead(company.id, 0, 'error');
         continue;
       }
       const postings = extractJobPostings(res.body, careersUrl);
+      // The page has been read, whatever it said. A page that names no role
+      // is still a page that was read, and reading it again would tell the
+      // same thing.
+      markRead(company.id, postings.length, postings.length ? 'read' : 'no_roles');
       if (!postings.length) continue;
       report.withRoles += 1;
       const revenueJobs = postings
@@ -88,9 +108,28 @@ export async function recordCareersPageRoles(
       }
     } catch (error) {
       report.errors.push(company.name + ': ' + String(error));
+      // A page that could not be reached was still tried. It is marked, so
+      // the sweep moves on and does not spend every round on the same
+      // unreachable pages. The status says what happened, so a page that
+      // failed can be looked at again.
+      markRead(company.id, 0, 'error');
     }
   }
 
-  report.remaining = Math.max(0, companies.length - report.checked);
+  // What is left is the pages that have never been read.
+  report.remaining = companies.length - report.checked;
   return report;
+}
+
+/**
+ * Note that the careers page of a company was read.
+ *
+ * The date is what tells the next round that the page has been seen, and the
+ * count is what the page named, so the answer is kept.
+ */
+function markRead(companyId: string, roles: number, status: 'read' | 'no_roles' | 'error' = 'read'): void {
+  db.update(schema.companies)
+    .set({ careersRolesAt: new Date().toISOString(), careersRolesStatus: status, careersRolesCount: roles })
+    .where(eq(schema.companies.id, companyId))
+    .run();
 }

@@ -23,6 +23,9 @@ export interface IcpFormState {
   revenueMax: string;
   companyStage: string;
   fundingStage: string;
+  matchMode: string;
+  matchThreshold: string;
+  fundingStageMode: string;
   businessModel: string;
   technologies: string;
   keywords: string;
@@ -51,6 +54,9 @@ export const EMPTY_FORM: IcpFormState = {
   revenueMax: '',
   companyStage: '',
   fundingStage: '',
+  matchMode: 'scored',
+  matchThreshold: '70',
+  fundingStageMode: 'or_later',
   businessModel: '',
   technologies: '',
   keywords: '',
@@ -90,6 +96,9 @@ export function formFromIcp(icp: IcpProfile): IcpFormState {
     revenueMax: toNumberText(icp.revenueMax),
     companyStage: icp.companyStage ?? '',
     fundingStage: icp.fundingStage ?? '',
+    matchMode: icp.matchMode ?? 'scored',
+    matchThreshold: String(icp.matchThreshold ?? 70),
+    fundingStageMode: icp.fundingStageMode ?? 'or_later',
     businessModel: icp.businessModel ?? '',
     technologies: toText(icp.technologies),
     keywords: toText(icp.keywords),
@@ -123,6 +132,9 @@ export function payloadFromForm(form: IcpFormState): Record<string, unknown> {
     revenueMax: numeric(form.revenueMax),
     companyStage: text(form.companyStage),
     fundingStage: text(form.fundingStage),
+    matchMode: form.matchMode === 'strict' ? 'strict' : 'scored',
+    matchThreshold: numeric(form.matchThreshold) ?? 70,
+    fundingStageMode: form.fundingStageMode === 'exact' ? 'exact' : 'or_later',
     businessModel: text(form.businessModel),
     technologies: splitCsv(form.technologies),
     keywords: splitCsv(form.keywords),
@@ -181,6 +193,32 @@ export function IcpFormFields({
         {field('fundingStage', 'Funding stage', 'Series A')}
         {field('businessModel', 'Business model', 'B2B subscription')}
         {field('contactLocation', 'Contact location', 'United States')}
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <div>
+          <label className="label">How a company is matched</label>
+          <select
+            className="input"
+            value={form.matchMode}
+            onChange={(event) => onChange('matchMode', event.target.value)}
+          >
+            <option value="scored">No criterion failed, score reaches the line</option>
+            <option value="strict">Every criterion has to pass</option>
+          </select>
+        </div>
+        {field('matchThreshold', 'Match score (min)', '70', 'number')}
+        <div>
+          <label className="label">Funding stage</label>
+          <select
+            className="input"
+            value={form.fundingStageMode}
+            onChange={(event) => onChange('fundingStageMode', event.target.value)}
+          >
+            <option value="or_later">That stage or a later one</option>
+            <option value="exact">Exactly that stage</option>
+          </select>
+        </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
