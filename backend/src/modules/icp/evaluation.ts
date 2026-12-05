@@ -69,7 +69,13 @@ function signalsFor(company: typeof schema.companies.$inferSelect): CompanySigna
     types: types.filter((type) => !negativeTypes.includes(type)),
     bestPriority,
     negativeTypes,
-    careersChecked: Boolean(company.careersCheckedAt),
+    // A careers page that was read and answered is a page that is still
+    // there, so the negative signal is known even when the negative sweep
+    // never ran over the company.
+    careersChecked:
+      Boolean(company.careersCheckedAt) ||
+      company.careersRolesStatus === 'read' ||
+      company.careersRolesStatus === 'no_roles',
   };
 }
 

@@ -6,6 +6,7 @@ import { extractJobPostings } from '../../integrations/research/website.js';
 import { isRevenueRole } from '../../integrations/roles.js';
 import { getIcp } from '../icp/icp.service.js';
 import { recordHiringSignal } from './hiring.js';
+import { isCareersPageGone, recordCareersPageGone } from './negative.js';
 
 const log = logger.child('careers');
 
@@ -77,14 +78,19 @@ export async function recordCareersPageRoles(
         // A page that answered with an error was still read. It is marked so
         // the sweep moves on and does not spend every round on the same
         // broken pages.
-        markRead(company.id, 0, 'error');
+        markRead(company.id, 0, 'error', res.status);
+        // A page that is not there any more is a company that does not hire
+        // now, and that is a negative signal the profile reads.
+        if (isCareersPageGone(res.status)) {
+          recordCareersPageGone({ id: company.id, name: company.name }, res.status, careersUrl);
+        }
         continue;
       }
       const postings = extractJobPostings(res.body, careersUrl);
       // The page has been read, whatever it said. A page that names no role
       // is still a page that was read, and reading it again would tell the
       // same thing.
-      markRead(company.id, postings.length, postings.length ? 'read' : 'no_roles');
+      markRead(company.id, postings.length, postings.length ? 'read' : 'no_roles', res.status);
       if (!postings.length) continue;
       report.withRoles += 1;
       const revenueJobs = postings
@@ -127,9 +133,23 @@ export async function recordCareersPageRoles(
  * The date is what tells the next round that the page has been seen, and the
  * count is what the page named, so the answer is kept.
  */
-function markRead(companyId: string, roles: number, status: 'read' | 'no_roles' | 'error' = 'read'): void {
-  db.update(schema.companies)
-    .set({ careersRolesAt: new Date().toISOString(), careersRolesStatus: status, careersRolesCount: roles })
-    .where(eq(schema.companies.id, companyId))
-    .run();
+function markRead(
+  companyId: string,
+  roles: number,
+  status: 'read' | 'no_roles' | 'error' = 'read',
+  httpStatus?: number,
+): void {
+  const patch: Record<string, unknown> = {
+    careersRolesAt: new Date().toISOString(),
+    careersRolesStatus: status,
+    careersRolesCount: roles,
+  };
+  // The status the page answered is what says whether the page is still
+  // there, so it is kept when the request got one. A request that never
+  // arrived has no status, and says nothing.
+  if (typeof httpStatus === 'number') {
+    patch.careersCheckedAt = new Date().toISOString();
+    patch.careersCheckStatus = String(httpStatus);
+  }
+  db.update(schema.companies).set(patch as never).where(eq(schema.companies.id, companyId)).run();
 }

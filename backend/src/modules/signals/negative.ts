@@ -41,6 +41,37 @@ export interface NegativeSignalReport {
 
 /** The status that says the page is not there any more. */
 const GONE_STATUSES = [404, 410];
+/** Whether a status says the careers page is not there any more. */
+export function isCareersPageGone(status: number): boolean {
+  return GONE_STATUSES.includes(status);
+}
+
+/**
+ * Note that the careers page of a company is gone.
+ *
+ * The page answered 404 or 410, which is the only evidence that counts. The
+ * company is marked as checked and the negative signal is kept, so a company
+ * that does not hire any more is not offered as a target.
+ */
+export function recordCareersPageGone(company: { id: string; name: string }, status: number, url: string): void {
+  const now = new Date().toISOString();
+  db.update(schema.companies)
+    .set({ careersCheckedAt: now, careersCheckStatus: String(status) })
+    .where(eq(schema.companies.id, company.id))
+    .run();
+  recordSignal(
+    company.id,
+    {
+      companyId: company.id,
+      companyName: company.name,
+      type: 'careers_page_gone',
+      title: 'The careers page is gone',
+      evidence: url + ' answered ' + status,
+      status,
+    },
+    now,
+  );
+}
 
 export async function detectNegativeSignals(options: { limit?: number } = {}): Promise<NegativeSignalReport> {
   const limit = Math.max(1, Math.min(options.limit ?? 40, 200));
