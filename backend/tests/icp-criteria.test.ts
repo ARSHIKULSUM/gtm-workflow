@@ -108,6 +108,9 @@ describe('the ICP criterion engine', () => {
     const icp = createIcp(FULL_ICP);
     const bare = {
       ...(FULL_COMPANY as unknown as Record<string, unknown>),
+      // The name of the company is data as well, so it says nothing about the
+      // business model either.
+      name: 'Acme Software',
       employeeCount: null,
       revenueEstimate: null,
       fundingStage: null,

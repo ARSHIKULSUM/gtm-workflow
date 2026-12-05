@@ -12,6 +12,7 @@ import { qualifyContact } from '../modules/qualification/qualification.js';
 import { enrichCompany, enrichContact } from '../modules/enrichment/enrichment.js';
 import { apolloRateLimitResetsInMs, areApolloCreditsExhausted, isApolloAvailable, isApolloRateLimited } from '../integrations/apollo/apollo.js';
 import { discoverCompanies } from '../modules/discovery/company-discovery.js';
+import { classifySaaS } from '../modules/classification/saas.js';
 import { evaluateProfile, coverageReport, evaluationsForCompany, evaluateAndStore } from '../modules/icp/evaluation.js';
 import { detectNegativeSignals, companiesWithoutCareersPage } from '../modules/signals/negative.js';
 import { discoverPeople } from '../modules/discovery/people-discovery.js';
@@ -390,6 +391,26 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       companies = companies.filter((c) =>
         (c.name || '').toLowerCase().includes(needle) || (c.domain || '').toLowerCase().includes(needle));
     }
+    // The kind of company, decided by the classifier that says whether a
+    // company sells software as a service. The filter reads the description
+    // and the industry of the company, not only the industry field, which is
+    // why it finds companies a text search in that field would miss.
+    if (query.saas) {
+      const want = query.saas.toLowerCase();
+      companies = companies.filter((company) => {
+        const verdict = classifySaaS(company);
+        if (want === 'true' || want === 'yes') return verdict.isSaas;
+        if (want === 'review' || want === 'needs_review') return verdict.confidence === 'needs_review';
+        if (want === 'false' || want === 'no') return verdict.confidence === 'not_saas';
+        return true;
+      });
+    }
+    if (query.hiring) {
+      const hiring = new Set(
+        db.select().from(schema.buyingSignals).all().filter((signal) => signal.status !== 'superseded').map((signal) => signal.companyId),
+      );
+      companies = companies.filter((company) => hiring.has(company.id));
+    }
     return { companies };
   });
 
@@ -746,6 +767,68 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       })),
       careersChecked: companies.filter((company) => company.careersCheckedAt).length,
       careersGone: companiesWithoutCareersPage().length,
+    };
+  });
+
+  // The funnel of the workspace.
+  //
+  // Every company that was scraped, and what is known about it, step by step:
+  // the ones with a domain, the ones that say what they do, the ones that
+  // sell software, the ones that sell software as a service and the ones
+  // that are hiring. Where the funnel narrows is where a company is lost, so
+  // the funnel is the place to look before the profile is changed.
+  app.get('/api/diagnostics/funnel', async () => {
+    const companies = db.select().from(schema.companies).all().filter((company) => !company.mergedIntoId);
+    const signals = db.select().from(schema.buyingSignals).all().filter((signal) => signal.status !== 'superseded');
+    const hiring = new Set(signals.map((signal) => signal.companyId));
+    const evaluations = db
+      .select()
+      .from(schema.companyIcpEvaluations)
+      .all()
+      .filter((row) => row.isCurrent);
+
+    const classified = companies.map((company) => ({
+      company,
+      verdict: classifySaaS(company),
+    }));
+
+    const bySource = new Map<string, { companies: number; saas: number; hiring: number }>();
+    for (const row of classified) {
+      const source = row.company.discoverySource ?? 'unknown';
+      const entry = bySource.get(source) ?? { companies: 0, saas: 0, hiring: 0 };
+      entry.companies += 1;
+      if (row.verdict.isSaas) entry.saas += 1;
+      if (hiring.has(row.company.id)) entry.hiring += 1;
+      bySource.set(source, entry);
+    }
+
+    const counts = {
+      confirmed: classified.filter((row) => row.verdict.confidence === 'confirmed').length,
+      likely: classified.filter((row) => row.verdict.confidence === 'likely').length,
+      needsReview: classified.filter((row) => row.verdict.confidence === 'needs_review').length,
+      notSaas: classified.filter((row) => row.verdict.confidence === 'not_saas').length,
+    };
+
+    return {
+      scraped: companies.length,
+      withDomain: companies.filter((company) => company.domain).length,
+      withDescription: companies.filter((company) => company.description).length,
+      sellsSoftware: classified.filter((row) => row.verdict.sellsSoftware).length,
+      saas: counts.confirmed + counts.likely,
+      saasConfirmed: counts.confirmed,
+      saasLikely: counts.likely,
+      needsReview: counts.needsReview,
+      notSaas: counts.notSaas,
+      hiring: companies.filter((company) => hiring.has(company.id)).length,
+      icp: {
+        evaluated: evaluations.length,
+        match: evaluations.filter((row) => row.verdict === 'match').length,
+        noMatch: evaluations.filter((row) => row.verdict === 'no_match').length,
+        needsMoreData: evaluations.filter((row) => row.verdict === 'needs_more_data').length,
+      },
+      bySource: [...bySource.entries()]
+        .map(([source, entry]) => ({ source, ...entry }))
+        .sort((a, b) => b.companies - a.companies),
     };
   });
 

@@ -1,5 +1,15 @@
 import { schema } from '../../database/client.js';
 import { defaultWeights } from './icp.service.js';
+import { classifySaaS } from '../classification/saas.js';
+
+/**
+ * The business models that are decided by the SaaS classifier.
+ *
+ * A profile that asks for a subscription business or for software as a
+ * service asks the same question the classifier answers, so it is not
+ * answered twice in two ways.
+ */
+const SAAS_BUSINESS_MODEL = /saas|subscription|recurring|software as a service/i;
 
 /**
  * The ICP criterion engine.
@@ -527,30 +537,47 @@ export function companyCriteria(
 
   // ---- Business model ---------------------------------------------------
   if (icp.businessModel) {
-    // The business model is described, not named, so the words of the company
-    // are what is read. A company that sells a subscription is the kind of
-    // company a profile calls a subscription business, even when it never
-    // writes those words itself.
-    const text = businessModelText(company);
-    if (!text) {
-      out.push(verdict('businessModel', 'Business model match', 'company', 'unknown', 'the company has no description, so the business model cannot be checked', weightOf(weights, 'businessModel'), null, icp.businessModel));
-    } else {
-      const terms = businessModelTerms(icp.businessModel);
-      const hit = containsTerm(text, terms);
+    if (SAAS_BUSINESS_MODEL.test(icp.businessModel)) {
+      // The profile asks for a business model of software as a service, so
+      // the classifier that says which companies sell it is the judge. A
+      // company that sells software but never says how it charges is not a
+      // failure, it is a company nobody looked at.
+      const classification = classifySaaS(company);
+      const status: CriterionStatus =
+        classification.confidence === 'confirmed' || classification.confidence === 'likely'
+          ? 'pass'
+          : classification.confidence === 'needs_review'
+            ? 'unknown'
+            : 'fail';
       out.push(
-        verdict(
-          'businessModel',
-          'Business model match',
-          'company',
-          hit ? 'pass' : 'fail',
-          hit
-            ? 'the company text mentions "' + hit + '", which is the business model the profile asks for'
-            : 'the company text mentions none of ' + terms.join(', '),
-          weightOf(weights, 'businessModel'),
-          text.slice(0, 240),
-          icp.businessModel,
-        ),
+        verdict('businessModel', 'Business model match', 'company', status, classification.reason, weightOf(weights, 'businessModel'), classification.evidence.join(', ') || null, icp.businessModel),
       );
+    } else {
+      // The business model is described, not named, so the words of the
+      // company are what is read. A company that sells a subscription is the
+      // kind of company a profile calls a subscription business, even when it
+      // never writes those words itself.
+      const text = businessModelText(company);
+      if (!text) {
+        out.push(verdict('businessModel', 'Business model match', 'company', 'unknown', 'the company has no description, so the business model cannot be checked', weightOf(weights, 'businessModel'), null, icp.businessModel));
+      } else {
+        const terms = businessModelTerms(icp.businessModel);
+        const hit = containsTerm(text, terms);
+        out.push(
+          verdict(
+            'businessModel',
+            'Business model match',
+            'company',
+            hit ? 'pass' : 'fail',
+            hit
+              ? 'the company text mentions "' + hit + '", which is the business model the profile asks for'
+              : 'the company text mentions none of ' + terms.join(', '),
+            weightOf(weights, 'businessModel'),
+            text.slice(0, 240),
+            icp.businessModel,
+          ),
+        );
+      }
     }
   }
 

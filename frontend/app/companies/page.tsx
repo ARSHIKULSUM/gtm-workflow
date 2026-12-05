@@ -20,7 +20,31 @@ export default function CompaniesPage() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filters, setFilters] = useState({ q: '', country: '', industry: '', minEmployees: '', maxEmployees: '', icpId: '', enrichmentStatus: '' });
+  const [filters, setFilters] = useState({
+    q: '',
+    country: '',
+    industry: '',
+    minEmployees: '',
+    maxEmployees: '',
+    icpId: '',
+    enrichmentStatus: '',
+    saas: '',
+    hiring: '',
+  });
+
+  // A link from the funnel arrives with the filter in the address, so the
+  // list starts with the filter that was asked for.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const saas = params.get('saas');
+    const hiring = params.get('hiring');
+    if (!saas && !hiring) return;
+    setFilters((current) => ({
+      ...current,
+      saas: saas ?? '',
+      hiring: hiring ?? '',
+    }));
+  }, []);
 
   const load = async (): Promise<void> => {
     setLoading(true);
@@ -80,6 +104,24 @@ export default function CompaniesPage() {
             <option value="needs_enrichment">Needs enrichment</option>
             <option value="partially_enriched">Partially enriched</option>
             <option value="enriched">Enriched</option>
+          </select>
+          <select
+            className="input"
+            value={filters.saas}
+            onChange={(event) => setFilters((current) => ({ ...current, saas: event.target.value }))}
+          >
+            <option value="">Any kind of company</option>
+            <option value="true">SaaS companies</option>
+            <option value="review">Needs a person to look</option>
+            <option value="false">Not a SaaS company</option>
+          </select>
+          <select
+            className="input"
+            value={filters.hiring}
+            onChange={(event) => setFilters((current) => ({ ...current, hiring: event.target.value }))}
+          >
+            <option value="">Any company</option>
+            <option value="true">Hiring only</option>
           </select>
           <button className="btn-primary" onClick={() => void load()}>Apply filters</button>
         </div>
