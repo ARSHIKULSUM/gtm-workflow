@@ -135,8 +135,8 @@ describe('revenue roles', () => {
       [{ title: 'Account Executive', url: 'https://acme.com/jobs/1', publishedAt: '2026-12-01T00:00:00.000Z' }],
       1,
     );
-    expect(candidate?.signalType).toBe('hiring_expansion');
-    expect(candidate?.title).toBe('Hiring 1 revenue-facing role');
+    expect(candidate?.signalType).toBe('hiring_sales_team');
+    expect(candidate?.title).toBe('Hiring 1 sales or growth role');
     expect(candidate?.sourceUrl).toBe('https://acme.com/jobs/1');
   });
 
@@ -148,6 +148,6 @@ describe('revenue roles', () => {
       ],
       2,
     );
-    expect(candidate?.title).toBe('Hiring 2 revenue-facing roles');
+    expect(candidate?.title).toBe('Hiring 2 sales or growth roles');
   });
 });

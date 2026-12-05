@@ -228,7 +228,7 @@ describe('the Apollo integration', () => {
 
     const signals = db.select().from(schema.buyingSignals).where(eqCompany('cmp_apollo_jobs')).all();
     expect(signals).toHaveLength(1);
-    expect(signals[0]?.signalType).toBe('hiring_expansion');
+    expect(signals[0]?.signalType).toBe('hiring_sales_team');
     expect(signals[0]?.sourceUrl).toBe('https://opengtm-testco.test/jobs/gtm-engineer');
     expect(signals[0]?.evidence).toContain('GTM Engineer');
   });

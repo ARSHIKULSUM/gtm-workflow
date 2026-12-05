@@ -123,6 +123,49 @@ function stageMatches(observed: string | null | undefined, expected: string | nu
   return left === right;
 }
 
+/**
+ * The business models a profile can ask for and the words that stand for them.
+ *
+ * A profile says "B2B SaaS" and almost no company writes those two words in
+ * its own description, so the words that mean the same thing are read
+ * instead: a company that calls itself SaaS, or that sells a subscription,
+ * or that earns recurring revenue, is the kind of company the profile asks
+ * for.
+ */
+const BUSINESS_MODEL_FAMILIES: Record<string, string[]> = {
+  'b2b saas': ['b2b saas', 'saas', 'software as a service', 'subscription', 'subscription-based', 'recurring revenue', 'recurring', 'cloud'],
+  saas: ['saas', 'software as a service', 'subscription', 'subscription-based', 'recurring', 'cloud'],
+  subscription: ['subscription', 'subscription-based', 'recurring', 'recurring revenue', 'saas'],
+  recurring: ['recurring', 'recurring revenue', 'subscription', 'saas'],
+  'software as a service': ['software as a service', 'saas', 'subscription', 'recurring', 'cloud'],
+};
+
+/** The words that stand for the business model a profile asks for. */
+export function businessModelTerms(expected: string): string[] {
+  const key = expected.trim().toLowerCase();
+  const family = BUSINESS_MODEL_FAMILIES[key];
+  if (family) return family;
+  const words = key.split(/[^a-z0-9]+/).filter((word) => word.length > 2);
+  return words.length ? words : [key];
+}
+
+/**
+ * The signal types that mean the same thing to a profile.
+ *
+ * A signal that says a company is hiring is the same claim as a signal that
+ * says the team is growing, so both answer the same question.
+ */
+const SIGNAL_TYPE_ALIASES: Record<string, string[]> = {
+  expanding_teams: ['expanding_teams', 'hiring_expansion'],
+  hiring_expansion: ['hiring_expansion', 'expanding_teams'],
+};
+
+/** Whether a signal of this type answers what the profile asks for. */
+export function signalTypeMatches(wanted: string, observed: string): boolean {
+  if (wanted.toLowerCase() === observed.toLowerCase()) return true;
+  return (SIGNAL_TYPE_ALIASES[wanted.toLowerCase()] ?? []).some((alias) => alias.toLowerCase() === observed.toLowerCase());
+}
+
 function containsTerm(text: string | null | undefined, terms: string[]): string | null {
   if (!text) return null;
   const lower = text.toLowerCase();
@@ -150,6 +193,20 @@ function companyText(company: CompanyRow): string {
  */
 function descriptiveText(company: CompanyRow): string {
   return [company.description, company.products, company.targetCustomers].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The text a business model is read in.
+ *
+ * The industry below the main one is part of it, because a source that names
+ * a company a SaaS company has said what the business model is.
+ */
+function businessModelText(company: CompanyRow): string {
+  return [company.description, company.products, company.targetCustomers, company.subIndustry]
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function verdict(
@@ -470,20 +527,25 @@ export function companyCriteria(
 
   // ---- Business model ---------------------------------------------------
   if (icp.businessModel) {
-    // The business model is described, not named, so the description is what
-    // is read. Without one the criterion cannot be judged.
-    const text = descriptiveText(company);
+    // The business model is described, not named, so the words of the company
+    // are what is read. A company that sells a subscription is the kind of
+    // company a profile calls a subscription business, even when it never
+    // writes those words itself.
+    const text = businessModelText(company);
     if (!text) {
       out.push(verdict('businessModel', 'Business model match', 'company', 'unknown', 'the company has no description, so the business model cannot be checked', weightOf(weights, 'businessModel'), null, icp.businessModel));
     } else {
-      const hit = containsTerm(text, [icp.businessModel]);
+      const terms = businessModelTerms(icp.businessModel);
+      const hit = containsTerm(text, terms);
       out.push(
         verdict(
           'businessModel',
           'Business model match',
           'company',
           hit ? 'pass' : 'fail',
-          hit ? 'the company text mentions the business model "' + hit + '"' : 'the company text does not mention the business model "' + icp.businessModel + '"',
+          hit
+            ? 'the company text mentions "' + hit + '", which is the business model the profile asks for'
+            : 'the company text mentions none of ' + terms.join(', '),
           weightOf(weights, 'businessModel'),
           text.slice(0, 240),
           icp.businessModel,
@@ -510,7 +572,7 @@ export function companyCriteria(
         ),
       );
     } else {
-      const hit = types.find((type) => wantedSignals.some((wanted) => wanted.toLowerCase() === type.toLowerCase()));
+      const hit = types.find((type) => wantedSignals.some((wanted) => signalTypeMatches(wanted, type)));
       out.push(
         verdict(
           'buyingSignal',

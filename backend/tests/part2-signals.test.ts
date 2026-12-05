@@ -44,7 +44,7 @@ describe('buying signal detection', () => {
       ],
       CONTEXT,
     );
-    const hiring = signals.find((signal) => signal.signalType === 'hiring_expansion');
+    const hiring = signals.find((signal) => signal.signalType === 'hiring_sales_team');
     expect(hiring).toBeDefined();
     expect(hiring!.title).toContain('2');
     expect(hiring!.sourceUrl).toContain('/jobs/');

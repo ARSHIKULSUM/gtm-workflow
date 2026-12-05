@@ -15,6 +15,14 @@ import type { EnrichmentCandidate, EnrichmentProvider } from './provider.js';
 
 const log = logger.child('enrichment');
 
+/**
+ * The largest team a company can have that is still worth recording.
+ *
+ * A number above this came from a page that counted something else, such as
+ * the customers of a company.
+ */
+const LARGEST_TEAM = 50_000;
+
 export interface EnrichmentReport {
   entityType: 'company' | 'contact';
   entityId: string;
@@ -198,6 +206,22 @@ export async function enrichCompany(
   for (const [field, evidence] of after) {
     if (field === 'technologies') continue;
     if (!(COMPANY_FIELDS as readonly string[]).includes(field) && field !== 'targetCustomers') continue;
+    if (field === 'employeeCount') {
+      // A team that no company of this size can have was counted from
+      // something else, such as the customers of a company, so it is left
+      // out rather than written as the size of the team.
+      const size = Number(evidence.value);
+      if (!Number.isFinite(size) || size <= 0 || size > LARGEST_TEAM) {
+        log.info('an employee count that cannot be a team was not written', {
+          companyId,
+          value: evidence.value,
+          source: evidence.source,
+        });
+        continue;
+      }
+      patch[field] = size;
+      continue;
+    }
     patch[field] = numeric.has(field) ? Number(evidence.value) : evidence.value;
   }
 

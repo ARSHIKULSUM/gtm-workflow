@@ -114,6 +114,7 @@ describe('the ICP criterion engine', () => {
       companyStatus: null,
       technologies: [],
       description: null,
+      subIndustry: null,
     } as never;
     const evaluation = evaluateCompany(bare, icp, null, null);
     expect(byKey(evaluation.criteria, 'companySize')?.status).toBe('unknown');
@@ -129,6 +130,18 @@ describe('the ICP criterion engine', () => {
     expect(evaluation.verdict).toBe('needs_more_data');
     expect(evaluation.failed).toBe(0);
     expect(evaluation.unknown).toBeGreaterThan(0);
+  });
+
+  it('reads the business model from the industry below the main one', () => {
+    const icp = createIcp(FULL_ICP);
+    // A source that names a company a SaaS company has said what the
+    // business model is, even when the company writes nothing else.
+    const named = {
+      ...(FULL_COMPANY as unknown as Record<string, unknown>),
+      description: null,
+      subIndustry: 'SaaS',
+    } as never;
+    expect(byKey(companyCriteria(named, icp, {}), 'businessModel')?.status).toBe('pass');
   });
 
   it('matches a funding stage that is written differently', () => {

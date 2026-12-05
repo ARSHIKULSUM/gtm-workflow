@@ -21,6 +21,14 @@ export interface DiscoveredCompany {
   description: string | null;
   headquarters: string | null;
   country: string | null;
+  /** The city of the company, when the source names it. */
+  city?: string | null;
+  /** The state or region of the company, when the source names it. */
+  state?: string | null;
+  /** The stage of the company, when the source names it. */
+  companyStatus?: string | null;
+  /** A short note the source gave about the company. */
+  notes?: string | null;
   employeeCount: number | null;
   linkedinUrl: string | null;
   source: string;

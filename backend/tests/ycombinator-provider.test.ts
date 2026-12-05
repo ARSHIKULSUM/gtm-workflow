@@ -11,6 +11,7 @@ let server: Server;
 let base = '';
 
 let searchYcCompanies: typeof import('../src/integrations/ycombinator/ycombinator.js').searchYcCompanies;
+let parseLocation: typeof import('../src/integrations/ycombinator/ycombinator.js').parseLocation;
 
 const HITS = [
   {
@@ -26,6 +27,9 @@ const HITS = [
     tags: ['SaaS', 'B2B'],
     isHiring: true,
     batch: 'Winter 2021',
+    stage: 'Growth',
+    status: 'Active',
+    all_locations: 'San Francisco, CA, USA; Remote',
   },
   {
     name: 'Big Corp',
@@ -40,6 +44,8 @@ const HITS = [
     tags: ['SaaS'],
     isHiring: false,
     batch: 'Summer 2012',
+    status: 'Active',
+    all_locations: 'New York, NY, USA',
   },
   {
     name: 'Consumer App',
@@ -54,6 +60,22 @@ const HITS = [
     tags: ['Mobile'],
     isHiring: false,
     batch: 'Summer 2023',
+    status: 'Active',
+  },
+  {
+    name: 'Bought Out',
+    slug: 'bought-out',
+    website: 'https://bought-out.com',
+    one_liner: 'A SaaS platform for finance teams.',
+    long_description: 'Bought Out sells subscription software and was acquired.',
+    team_size: 30,
+    industries: ['B2B', 'Finance and Accounting'],
+    subindustry: 'B2B -> Finance and Accounting',
+    regions: ['United States of America'],
+    tags: ['SaaS'],
+    isHiring: false,
+    batch: 'Summer 2015',
+    status: 'Acquired',
   },
 ];
 
@@ -72,8 +94,21 @@ beforeAll(async () => {
       );
       return;
     }
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ results: [{ nbHits: HITS.length, hits: HITS }] }));
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+    });
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      // The search is split into one query per industry of the directory. The
+      // first call asks for those industries, the second one asks for the
+      // companies of each of them.
+      if (body.includes('facets=')) {
+        res.end(JSON.stringify({ results: [{ facets: { subindustry: { 'B2B -> Productivity': 2, 'B2B': 1 } } }] }));
+        return;
+      }
+      res.end(JSON.stringify({ results: [{ nbHits: HITS.length, hits: HITS }] }));
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const address = server.address();
@@ -81,7 +116,7 @@ beforeAll(async () => {
   base = 'http://127.0.0.1:' + port;
 
   process.env.YC_ALGOLIA_BASE_URL = base;
-  ({ searchYcCompanies } = await import('../src/integrations/ycombinator/ycombinator.js'));
+  ({ searchYcCompanies, parseLocation } = await import('../src/integrations/ycombinator/ycombinator.js'));
 });
 
 afterAll(async () => {
@@ -104,8 +139,11 @@ describe('the YC directory provider', () => {
     expect(company.website).toBe('https://www.acme-saas.com');
     expect(company.employeeCount).toBe(42);
     expect(company.industry).toBe('Software');
-    expect(company.subIndustry).toBe('Productivity');
+    expect(company.subIndustry).toBe('SaaS');
     expect(company.country).toBe('United States');
+    expect(company.city).toBe('San Francisco');
+    expect(company.state).toBe('CA');
+    expect(company.companyStatus).toBe('startup');
     expect(company.description).toContain('subscription platform');
     expect(company.source).toBe('ycombinator');
     expect(company.sourceUrl).toBe('https://www.ycombinator.com/companies/acme-saas');
@@ -125,5 +163,23 @@ describe('the YC directory provider', () => {
       50,
     );
     expect(results.map((company) => company.name)).not.toContain('Consumer App');
+  });
+
+  it('leaves out a company that has been bought', async () => {
+    const results = await searchYcCompanies(
+      { industry: 'Software', country: 'United States', employeeMin: 5, employeeMax: 200, keywords: ['saas'] },
+      50,
+    );
+    expect(results.map((company) => company.name)).not.toContain('Bought Out');
+  });
+
+  it('reads the place of a company from the one line the directory gives', () => {
+    expect(parseLocation('San Francisco, CA, USA; Remote')).toEqual({
+      city: 'San Francisco',
+      state: 'CA',
+      country: 'United States',
+    });
+    expect(parseLocation('New York, NY, USA')).toEqual({ city: 'New York', state: 'NY', country: 'United States' });
+    expect(parseLocation(null)).toEqual({ city: null, state: null, country: null });
   });
 });

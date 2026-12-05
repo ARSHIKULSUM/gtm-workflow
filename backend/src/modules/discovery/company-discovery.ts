@@ -65,6 +65,62 @@ function withinEmployeeRange(company: DiscoveredCompany, min: number | null | un
   return true;
 }
 
+/**
+ * The largest team a company of this profile can have.
+ *
+ * A number above this came from a page that counted something else, such as
+ * the customers of a company, and it is replaced as soon as a source that
+ * measured the team gives a number of people.
+ */
+const LARGEST_TEAM = 50_000;
+
+/**
+ * The fields a source fills in when the row does not carry them yet.
+ *
+ * A field that is already there is kept, because the source that measured it
+ * is the one that says so. The one exception is a team that no company of
+ * this size can have: it is a count of something else and is replaced.
+ */
+function mergeCompanyFields(companyId: string, company: DiscoveredCompany): void {
+  const row = db.select().from(schema.companies).where(eq(schema.companies.id, companyId)).get();
+  if (!row) return;
+  const current = row as unknown as Record<string, unknown>;
+  const patch: Record<string, unknown> = { lastUpdatedAt: new Date().toISOString() };
+
+  const carry = (field: string, value: unknown): void => {
+    if (value === null || value === undefined) return;
+    const held = current[field];
+    if (held === null || held === undefined || held === '') {
+      patch[field] = value;
+      return;
+    }
+    if (
+      field === 'employeeCount' &&
+      typeof held === 'number' &&
+      held > LARGEST_TEAM &&
+      typeof value === 'number' &&
+      value > 0 &&
+      value <= LARGEST_TEAM
+    ) {
+      patch[field] = value;
+    }
+  };
+
+  carry('industry', company.industry);
+  carry('subIndustry', company.subIndustry);
+  carry('description', company.description);
+  carry('headquarters', company.headquarters);
+  carry('city', company.city);
+  carry('state', company.state);
+  carry('country', company.country);
+  carry('companyStatus', company.companyStatus);
+  carry('notes', company.notes);
+  carry('linkedinUrl', company.linkedinUrl);
+  carry('employeeCount', company.employeeCount);
+
+  db.update(schema.companies).set(patch).where(eq(schema.companies.id, companyId)).run();
+}
+
 function dedupeRaw(results: DiscoveredCompany[]): DiscoveredCompany[] {
   const byKey = new Map<string, DiscoveredCompany>();
   for (const company of results) {
@@ -78,7 +134,7 @@ function dedupeRaw(results: DiscoveredCompany[]): DiscoveredCompany[] {
     }
     // Merge complementary fields from the duplicate result.
     const merged: DiscoveredCompany = { ...existing };
-    for (const field of ['website', 'domain', 'industry', 'subIndustry', 'description', 'headquarters', 'country', 'employeeCount', 'linkedinUrl'] as const) {
+    for (const field of ['website', 'domain', 'industry', 'subIndustry', 'description', 'headquarters', 'country', 'city', 'state', 'companyStatus', 'notes', 'employeeCount', 'linkedinUrl'] as const) {
       if (!merged[field] && company[field]) (merged as any)[field] = company[field];
     }
     if (!merged.sourceUrl && company.sourceUrl) merged.sourceUrl = company.sourceUrl;
@@ -313,21 +369,7 @@ export async function discoverCompanies(options: CompanyDiscoveryOptions): Promi
     if (decision.action === 'created') {
       report.created += 1;
       report.companyIds.push(decision.id);
-      const row = db.select().from(schema.companies).where(eq(schema.companies.id, decision.id)).get();
-      if (row) {
-        db.update(schema.companies)
-          .set({
-            industry: row.industry ?? company.industry,
-            subIndustry: row.subIndustry ?? company.subIndustry,
-            description: row.description ?? company.description,
-            headquarters: row.headquarters ?? company.headquarters,
-            employeeCount: row.employeeCount ?? company.employeeCount,
-            linkedinUrl: row.linkedinUrl ?? company.linkedinUrl,
-            lastUpdatedAt: new Date().toISOString(),
-          })
-          .where(eq(schema.companies.id, decision.id))
-          .run();
-      }
+      mergeCompanyFields(decision.id, company);
       recordFieldEvidence(
         'company',
         decision.id,
@@ -339,11 +381,18 @@ export async function discoverCompanies(options: CompanyDiscoveryOptions): Promi
           { field: 'description', value: company.description, source: company.source, sourceUrl: company.sourceUrl },
           { field: 'employeeCount', value: company.employeeCount, source: company.source, sourceUrl: company.sourceUrl },
           { field: 'headquarters', value: company.headquarters, source: company.source, sourceUrl: company.sourceUrl },
+          { field: 'city', value: company.city ?? null, source: company.source, sourceUrl: company.sourceUrl },
+          { field: 'state', value: company.state ?? null, source: company.source, sourceUrl: company.sourceUrl },
+          { field: 'companyStatus', value: company.companyStatus ?? null, source: company.source, sourceUrl: company.sourceUrl },
         ].filter((c) => c.value !== null && c.value !== undefined) as never,
       );
     } else if (decision.action === 'matched') {
       report.matched += 1;
       report.companyIds.push(decision.id);
+      // A company that is already known can still learn something new: the
+      // directory names the city, the state and the stage of a company that
+      // was only known by its name before.
+      mergeCompanyFields(decision.id, company);
       recordFieldEvidence(
         'company',
         decision.id,
@@ -355,6 +404,9 @@ export async function discoverCompanies(options: CompanyDiscoveryOptions): Promi
           { field: 'description', value: company.description, source: company.source, sourceUrl: company.sourceUrl },
           { field: 'employeeCount', value: company.employeeCount, source: company.source, sourceUrl: company.sourceUrl },
           { field: 'headquarters', value: company.headquarters, source: company.source, sourceUrl: company.sourceUrl },
+          { field: 'city', value: company.city ?? null, source: company.source, sourceUrl: company.sourceUrl },
+          { field: 'state', value: company.state ?? null, source: company.source, sourceUrl: company.sourceUrl },
+          { field: 'companyStatus', value: company.companyStatus ?? null, source: company.source, sourceUrl: company.sourceUrl },
         ].filter((c) => c.value !== null && c.value !== undefined) as never,
       );
     } else {

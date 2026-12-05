@@ -15,6 +15,9 @@ export { isRevenueRole };
 
 export type SignalType =
   | 'hiring_expansion'
+  | 'hiring_sales_team'
+  | 'hiring_revops'
+  | 'expanding_teams'
   | 'funding_announcement'
   | 'new_leadership'
   | 'market_expansion'
@@ -239,22 +242,51 @@ export function hiringCandidate(jobs: HiringJob[], minRoles = 1): SignalCandidat
   if (!first) return null;
   const count = jobs.length;
   const titles = [...new Set(jobs.map((job) => job.title ?? '').filter(Boolean))].slice(0, 6);
+  const signalType = hiringSignalType(titles);
+  const wording = HIRING_TYPE_WORDS[signalType] ?? 'open';
   return {
-    signalType: 'hiring_expansion',
-    title: 'Hiring ' + count + ' revenue-facing ' + (count === 1 ? 'role' : 'roles'),
+    signalType,
+    title: 'Hiring ' + count + ' ' + wording + ' ' + (count === 1 ? 'role' : 'roles'),
     description:
       'The company publishes ' +
       count +
-      ' open revenue-facing position' +
+      ' open position' +
       (count === 1 ? '' : 's') +
       (titles.length ? ' (' + titles.join(', ') + ')' : '') +
       '.',
-    evidence: titles.length ? 'Open positions: ' + titles.join('; ') : 'Open revenue-facing positions found on the careers pages.',
+    evidence: titles.length ? 'Open positions: ' + titles.join('; ') : 'Open positions found on the careers pages.',
     sourceUrl: first.url,
     sourceTitle: first.title,
     publishedAt: first.publishedAt,
   };
 }
+
+/**
+ * The kind of hiring a signal stands for.
+ *
+ * A profile asks for a sales team, a revenue operations team or a team that
+ * is growing, so the roles that are open decide which one of them the signal
+ * is. A company that opens a backend role is not hiring a revenue team.
+ */
+export function hiringSignalType(titles: string[]): SignalType {
+  const text = titles.join(' ').toLowerCase();
+  if (/revenue\s*operations|revops|sales\s*operations/.test(text)) return 'hiring_revops';
+  if (
+    /\bsales\b|\baccount executive\b|\baccount manager\b|business development|\bgrowth\b|\bmarketing\b|\brevenue\b|customer success|\bgtm\b|go-to-market|\bsdr\b|\bbdr\b/.test(
+      text,
+    )
+  ) {
+    return 'hiring_sales_team';
+  }
+  return 'expanding_teams';
+}
+
+/** How the kind of hiring is worded in the title of a signal. */
+const HIRING_TYPE_WORDS: Record<string, string> = {
+  hiring_revops: 'revenue operations',
+  hiring_sales_team: 'sales or growth',
+  expanding_teams: 'open',
+};
 
 /** Relevance of a signal for the product that is being sold. */
 export function relevanceFor(signal: SignalCandidate, context: SignalContext): number {
