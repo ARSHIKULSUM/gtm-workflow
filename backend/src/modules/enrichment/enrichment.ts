@@ -9,6 +9,7 @@ import { runWaterfall } from './waterfall.js';
 import { ApolloProvider, DatabaseProvider, WebsiteProvider, WikipediaProvider } from './providers.js';
 import { getApolloJobPostings } from '../../integrations/apollo/apollo.js';
 import { isRevenueRole } from '../../integrations/roles.js';
+import { extractJobPostings } from '../../integrations/research/website.js';
 import { recordHiringSignal } from '../signals/hiring.js';
 import { getIcp } from '../icp/icp.service.js';
 import type { EnrichmentCandidate, EnrichmentProvider } from './provider.js';
@@ -194,6 +195,43 @@ export async function enrichCompany(
       }
     } catch (error) {
       log.warn('the apollo hiring signal could not be recorded', {
+        companyId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  // The roles on the careers page of the company are a hiring signal that
+  // points at the posting itself.
+  //
+  // The directory says that a company is hiring, but it does not say for
+  // which role. The careers page does, and the role is what tells a seller
+  // whether the company is building a revenue team or a team of engineers.
+  if (options.icpId) {
+    try {
+      const icp = getIcp(options.icpId);
+      const careersPage = pages.find((page) => page.isCareersPage);
+      if (icp && careersPage) {
+        const postings = extractJobPostings(careersPage.html, careersPage.url);
+        const revenueJobs = postings
+          .filter((posting) => isRevenueRole(posting.title))
+          .map((posting) => ({ title: posting.title, url: posting.url, publishedAt: posting.postedAt }));
+        if (revenueJobs.length) {
+          recordHiringSignal(
+            companyId,
+            company.name,
+            revenueJobs,
+            {
+              departments: icp.departments,
+              targetJobTitles: icp.targetJobTitles,
+              technologies: icp.technologies,
+            },
+            'company_website',
+          );
+        }
+      }
+    } catch (error) {
+      log.warn('the hiring signal of the careers page could not be recorded', {
         companyId,
         error: error instanceof Error ? error.message : String(error),
       });

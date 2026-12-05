@@ -15,6 +15,7 @@ import { discoverCompanies } from '../modules/discovery/company-discovery.js';
 import { classifySaaS } from '../modules/classification/saas.js';
 import { evaluateProfile, coverageReport, evaluationsForCompany, evaluateAndStore } from '../modules/icp/evaluation.js';
 import { detectNegativeSignals, companiesWithoutCareersPage } from '../modules/signals/negative.js';
+import { recordCareersPageRoles } from '../modules/signals/careers.js';
 import { discoverPeople } from '../modules/discovery/people-discovery.js';
 import { countQueuedJobs, dedupeQueuedJobs, enqueueJob, listJobs, retryJob } from '../workers/queue.js';
 import { countCachedPages, pruneHttpCache } from '../integrations/http/client.js';
@@ -830,6 +831,16 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         .map(([source, entry]) => ({ source, ...entry }))
         .sort((a, b) => b.companies - a.companies),
     };
+  });
+
+  // The roles on the careers pages of the companies.
+  //
+  // A company that says it is hiring is a lead, and the role it hires for is
+  // what says whether the company is building a revenue team. The roles are
+  // read from the page the company publishes itself.
+  app.post('/api/signals/careers/run', async (request) => {
+    const body = (request.body ?? {}) as { limit?: number; icpId?: string };
+    return recordCareersPageRoles({ limit: body.limit ?? 40, icpId: body.icpId ?? null });
   });
 
   // Check the careers pages that were recorded and record what happened.
