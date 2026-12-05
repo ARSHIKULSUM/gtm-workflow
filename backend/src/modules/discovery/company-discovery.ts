@@ -4,6 +4,7 @@ import { logger } from '../../utils/logger.js';
 import { normalizeCompanyName } from '../../utils/text.js';
 import { normalizeDomain } from '../../utils/domain.js';
 import { searchCompaniesOnApollo, isApolloAvailable } from '../../integrations/apollo/apollo.js';
+import { searchYcCompanies } from '../../integrations/ycombinator/ycombinator.js';
 import { discoverCompaniesOnWikidata } from '../../integrations/wikidata/wikidata.js';
 import { discoverCompaniesOnWikipedia } from '../../integrations/wikipedia/wikipedia.js';
 import { discoverCompaniesOnJobBoards } from '../../integrations/jobboards/index.js';
@@ -124,6 +125,9 @@ function candidateScore(company: DiscoveredCompany): number {
   if (company.source.startsWith('job_board')) score += 6;
   if (company.employeeCount) score += 2;
   if (company.industry) score += 1;
+  // A company of the YC directory is a startup that says what it is, so it
+  // comes before a company that was only named by a job posting.
+  if (company.source === 'ycombinator') score += 4;
   return score;
 }
 
@@ -169,6 +173,16 @@ export async function discoverCompanies(options: CompanyDiscoveryOptions): Promi
       log.warn('apollo discovery failed', { err: String(err) });
       report.errors.push('apollo: ' + String(err));
     }
+  }
+
+  // The YC directory: thousands of startups that say what they are.
+  try {
+    const ycResults = await searchYcCompanies(criteria, options.count);
+    raw.push(...ycResults);
+    if (ycResults.length) report.providers.push('ycombinator');
+  } catch (err) {
+    log.warn('ycombinator discovery failed', { err: String(err) });
+    report.errors.push('ycombinator: ' + String(err));
   }
 
   try {

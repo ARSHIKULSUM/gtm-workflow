@@ -41,6 +41,12 @@ export const JOB_BOARDS = {
     url: 'https://jobicy.com/api/v2/remote-jobs?count=100',
     cacheTtlMs: 30 * 60 * 1000,
   },
+  arbeitnow: {
+    id: 'arbeitnow' as const,
+    source: 'job_board_arbeitnow',
+    url: 'https://www.arbeitnow.com/api/job-board-api',
+    cacheTtlMs: 30 * 60 * 1000,
+  },
 };
 
 const HN_SEARCH = 'https://hn.algolia.com/api/v1/search_by_date?query=%22Ask%20HN%3A%20Who%20is%20hiring%22&tags=story&hitsPerPage=8';
@@ -95,6 +101,37 @@ export async function fetchRemoteOkPostings(): Promise<JobPosting[]> {
       url: url ?? 'https://remoteok.com/remote-jobs',
       publishedAt: normalizeDate((row as any).date),
       location: typeof (row as any).location === 'string' ? (row as any).location : null,
+      text: stripHtml(html),
+      links: extractLinks(html),
+    });
+  }
+  return postings;
+}
+
+/**
+ * The postings of Arbeitnow.
+ *
+ * The board is free, needs no key and its robots.txt allows the api path.
+ * Every posting names the company that hires.
+ */
+export async function fetchArbeitnowPostings(): Promise<JobPosting[]> {
+  const board = JOB_BOARDS.arbeitnow;
+  const data = await getJson(board.url, board.source, 'jobs', board.cacheTtlMs);
+  const rows: any[] = Array.isArray(data?.data) ? data.data : [];
+  const postings: JobPosting[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const company = cleanCompanyName(String(row.company_name ?? ''));
+    if (!isPlausibleCompanyName(company)) continue;
+    const html = String(row.description ?? '');
+    postings.push({
+      board: board.id,
+      source: board.source,
+      companyName: company,
+      role: String(row.title ?? '').trim(),
+      url: typeof row.url === 'string' ? row.url : null,
+      publishedAt: normalizeDate(row.created_at),
+      location: typeof row.location === 'string' ? row.location : null,
       text: stripHtml(html),
       links: extractLinks(html),
     });

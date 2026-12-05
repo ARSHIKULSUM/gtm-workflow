@@ -3,6 +3,7 @@ import { logger } from '../../utils/logger.js';
 import { normalizeCompanyName } from '../../utils/text.js';
 import { isRevenueRole } from '../roles.js';
 import {
+  fetchArbeitnowPostings,
   fetchHnHiringPostings,
   fetchJobicyPostings,
   fetchRemoteOkPostings,
@@ -113,6 +114,7 @@ export async function discoverCompaniesOnJobBoards(
   const readers: { id: string; read: () => Promise<JobPosting[]> }[] = [];
   if (use('remoteok')) readers.push({ id: 'remoteok', read: fetchRemoteOkPostings });
   if (use('jobicy')) readers.push({ id: 'jobicy', read: fetchJobicyPostings });
+  if (use('arbeitnow')) readers.push({ id: 'arbeitnow', read: fetchArbeitnowPostings });
   if (use('hn')) readers.push({ id: 'hn', read: () => fetchHnHiringPostings(options.hnThreads ?? 3) });
 
   const read = await Promise.all(

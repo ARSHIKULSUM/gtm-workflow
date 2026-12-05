@@ -1,7 +1,7 @@
 import type { DiscoveredCompany } from '../types.js';
 
 /** The free boards this provider reads. */
-export type JobBoardId = 'remoteok' | 'jobicy' | 'hn';
+export type JobBoardId = 'remoteok' | 'jobicy' | 'arbeitnow' | 'hn';
 
 export interface JobPosting {
   board: JobBoardId;

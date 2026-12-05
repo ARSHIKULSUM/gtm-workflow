@@ -61,6 +61,9 @@ const schema = z.object({
 
   APOLLO_API_KEY: optionalString,
   APOLLO_API_BASE_URL: z.string().default('https://api.apollo.io/api/v1'),
+  // The search index of the YC directory. Empty means the index of the app
+  // the directory page names.
+  YC_ALGOLIA_BASE_URL: z.string().default(''),
 
   HUNTER_API_KEY: optionalString,
   HUNTER_API_BASE_URL: z.string().default('https://api.hunter.io/v2'),
