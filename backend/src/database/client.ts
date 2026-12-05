@@ -32,8 +32,77 @@ sqlite.pragma('journal_mode = WAL');
 sqlite.pragma('foreign_keys = ON');
 sqlite.pragma('busy_timeout = 5000');
 
+/**
+ * How much of the history is kept.
+ *
+ * The provider usage says how often every provider was asked, and the cache
+ * holds pages that were read. Neither is the workspace: both grow with every
+ * run, and a snapshot that carries them is a snapshot that a cold start has
+ * to read back over the network. The workspace is a thousand companies and
+ * their people, and that has to fit in the time a cold start has.
+ */
+const USAGE_ROWS_KEPT = 5_000;
+const CACHE_BYTES_KEPT = 4_000_000;
+
+/**
+ * Drop the oldest history, so the snapshot stays small.
+ *
+ * The rows are dropped before the copy is taken, so the copy itself is
+ * small, and the freed pages are given back with a vacuum.
+ */
+export function trimHistory(options: { usageRows?: number; cacheBytes?: number } = {}): { usage: number; cache: number } {
+  const usageRows = options.usageRows ?? USAGE_ROWS_KEPT;
+  const cacheBytes = options.cacheBytes ?? CACHE_BYTES_KEPT;
+  let usage = 0;
+  let cache = 0;
+  try {
+    usage = sqlite
+      .prepare(
+        'DELETE FROM provider_usage WHERE id IN (SELECT id FROM provider_usage ORDER BY created_at DESC LIMIT -1 OFFSET ?)',
+      )
+      .run(usageRows).changes;
+  } catch (err) {
+    logger.child('database').debug('the provider usage could not be trimmed', { err: String(err) });
+  }
+  try {
+    const rows = sqlite
+      .prepare('SELECT id, LENGTH(body) AS size FROM http_cache ORDER BY fetched_at DESC')
+      .all() as { id: string; size: number | null }[];
+    let bytes = 0;
+    let keep = rows.length;
+    for (const row of rows) {
+      bytes += row.size ?? 0;
+      if (bytes > cacheBytes) {
+        keep = rows.indexOf(row);
+        break;
+      }
+    }
+    if (keep < rows.length) {
+      cache = sqlite
+        .prepare('DELETE FROM http_cache WHERE id IN (SELECT id FROM http_cache ORDER BY fetched_at DESC LIMIT -1 OFFSET ?)')
+        .run(keep).changes;
+    }
+  } catch (err) {
+    logger.child('database').debug('the cache could not be trimmed', { err: String(err) });
+  }
+  if (usage || cache) {
+    try {
+      const pages = (sqlite.pragma('page_count', { simple: true }) as number) ?? 0;
+      const free = (sqlite.pragma('freelist_count', { simple: true }) as number) ?? 0;
+      if (pages > 0 && free > pages / 4) {
+        sqlite.exec('VACUUM');
+        logger.child('database').info('the database was compacted', { pages, free, usage, cache });
+      }
+    } catch (err) {
+      logger.child('database').debug('the database could not be compacted', { err: String(err) });
+    }
+  }
+  return { usage, cache };
+}
+
 /** A consistent copy of the database, used for the hosted snapshot. */
 export async function backupBytes(): Promise<Buffer> {
+  trimHistory();
   const target = path.join(os.tmpdir(), `opengtm-snapshot-${process.pid}-${Date.now()}.db`);
   await sqlite.backup(target);
   try {

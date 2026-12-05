@@ -475,9 +475,13 @@ export async function restoreSnapshotIfMissing(dbFile: string): Promise<boolean>
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const timeLeft = deadline - Date.now();
       if (timeLeft <= 0) break;
-      // Every attempt only gets a part of the time that is left, so there is
-      // still time for another attempt when the first one was too slow.
-      const slice = Math.max(500, Math.ceil(timeLeft / (4 - attempt)));
+      // Every attempt gets a good part of the time that is left, so there is
+      // still time for another attempt when the first one was too slow. The
+      // first attempt gets the most: a store that is busy with an upload of
+      // its own answers slowly, and three slow answers in a row would use up
+      // the budget without one of them finishing.
+      const share = attempt === 1 ? 0.6 : attempt === 2 ? 0.3 : 1;
+      const slice = Math.max(5_000, Math.ceil(timeLeft * share));
       lastRestoreTimings.deadlineFired = false;
       try {
         snapshot = await withDeadline(
