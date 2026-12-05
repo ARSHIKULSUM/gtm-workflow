@@ -13,6 +13,7 @@ import {
   fundingStageOf,
   headquartersOf,
   isApolloAvailable,
+  isApolloRateLimited,
   revenueOf,
   searchPeopleOnApollo,
   subIndustryOf,
@@ -97,6 +98,8 @@ export class ApolloProvider implements EnrichmentProvider {
 
   async enrichCompany(company: CompanyRecord): Promise<EnrichmentCandidate[]> {
     if (!isApolloAvailable()) return [];
+    // The plan limit is spent: asking again would only cost time.
+    if (isApolloRateLimited()) return [];
     const organization = await enrichCompanyOnApollo({
       domain: company.domain,
       linkedinUrl: company.linkedinUrl,

@@ -26,6 +26,25 @@ export function isApolloAvailable(): boolean {
 /** Apollo allows 50 calls per minute for one endpoint. 1250 ms stays under it. */
 const APOLLO_MIN_DELAY_MS = 1250;
 
+/**
+ * Whether Apollo refused the calls because the plan limit is spent.
+ *
+ * The free plan allows 50 calls a minute, 200 an hour and 600 a day for one
+ * endpoint. When the hour is spent every call answers 429, so the run stops
+ * instead of retrying against a closed door.
+ */
+let rateLimitedUntil: number | null = null;
+
+export function isApolloRateLimited(): boolean {
+  return rateLimitedUntil !== null && rateLimitedUntil > Date.now();
+}
+
+/** The moment the limit of the plan is expected to be over. */
+export function apolloRateLimitResetsInMs(): number | null {
+  if (rateLimitedUntil === null) return null;
+  return Math.max(0, rateLimitedUntil - Date.now());
+}
+
 /** The organization record of Apollo, as far as the workspace uses it. */
 export interface ApolloOrganization {
   id: string;
@@ -86,7 +105,14 @@ async function request(
     minDelayMs: APOLLO_MIN_DELAY_MS,
   });
   if (!res.ok) {
-    log.warn('apollo request failed', { path: path, status: res.status });
+    if (res.status === 429) {
+      // The plan limit of the endpoint is spent. The hour window of Apollo
+      // turns over on the hour, so the calls are expected to work again then.
+      rateLimitedUntil = Date.now() + 55 * 60 * 1000;
+      log.warn('apollo refused the call, the plan limit is spent', { path: path, status: res.status });
+    } else {
+      log.warn('apollo request failed', { path: path, status: res.status });
+    }
     return null;
   }
   try {

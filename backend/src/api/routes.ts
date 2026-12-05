@@ -10,7 +10,7 @@ import { getOverview } from '../modules/dashboard/dashboard.js';
 import { exportCompanies, exportContacts } from '../modules/export/export.js';
 import { qualifyContact } from '../modules/qualification/qualification.js';
 import { enrichCompany, enrichContact } from '../modules/enrichment/enrichment.js';
-import { isApolloAvailable } from '../integrations/apollo/apollo.js';
+import { apolloRateLimitResetsInMs, isApolloAvailable, isApolloRateLimited } from '../integrations/apollo/apollo.js';
 import { discoverCompanies } from '../modules/discovery/company-discovery.js';
 import { evaluateProfile, coverageReport, evaluationsForCompany, evaluateAndStore } from '../modules/icp/evaluation.js';
 import { detectNegativeSignals, companiesWithoutCareersPage } from '../modules/signals/negative.js';
@@ -269,8 +269,15 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
 
     const enriched: { id: string; name: string; fields: number }[] = [];
     const failed: { id: string; name: string; error: string }[] = [];
+    let rateLimited = false;
     for (const company of batch) {
       if (Date.now() > deadlineAt) break;
+      // Apollo refuses the calls when the limit of the plan is spent, so the
+      // run stops instead of asking against a closed door.
+      if (isApolloRateLimited()) {
+        rateLimited = true;
+        break;
+      }
       try {
         const report = await enrichCompany(company.id, {
           icpId,
@@ -287,13 +294,20 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       }
     }
 
-    const remaining = all.filter((company) => !company.apolloCheckedAt).length;
+    // The count is read again, so it says what is left after this run.
+    const remaining = db
+      .select()
+      .from(schema.companies)
+      .all()
+      .filter((company) => !company.mergedIntoId && !company.apolloCheckedAt).length;
     return {
       enriched,
       failed,
       remaining,
       processed: enriched.length + failed.length,
       budgetExhausted: Date.now() > deadlineAt,
+      rateLimited,
+      apolloResetsInMs: apolloRateLimitResetsInMs(),
       icpId,
     };
   });
