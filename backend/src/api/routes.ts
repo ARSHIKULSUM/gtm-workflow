@@ -10,6 +10,7 @@ import { getOverview } from '../modules/dashboard/dashboard.js';
 import { exportCompanies, exportContacts } from '../modules/export/export.js';
 import { qualifyContact } from '../modules/qualification/qualification.js';
 import { enrichCompany, enrichContact } from '../modules/enrichment/enrichment.js';
+import { isApolloAvailable } from '../integrations/apollo/apollo.js';
 import { discoverCompanies } from '../modules/discovery/company-discovery.js';
 import { evaluateProfile, coverageReport, evaluationsForCompany, evaluateAndStore } from '../modules/icp/evaluation.js';
 import { detectNegativeSignals, companiesWithoutCareersPage } from '../modules/signals/negative.js';
@@ -239,6 +240,51 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // --------------------------------------------------------- Enrichment
+  //
+  // Enrich many companies with the providers that are configured. The run
+  // stops before the function runs out of time and reports what is left, so
+  // the caller can call it again until nothing is left.
+  app.post('/api/enrichment/companies/run', async (request, reply) => {
+    if (!isApolloAvailable()) {
+      return reply.status(400).send({ error: 'APOLLO_API_KEY is not configured' });
+    }
+    const body = (request.body ?? {}) as { limit?: number; icpId?: string; force?: boolean };
+    const limit = Math.max(1, Math.min(body.limit ?? 25, 200));
+    const budgetMs = 40_000;
+    const deadlineAt = Date.now() + budgetMs;
+
+    const icpId = body.icpId ?? listIcps().find((icp) => icp.isActive)?.id ?? null;
+    const all = db.select().from(schema.companies).all().filter((company) => !company.mergedIntoId);
+    const waiting = all.filter((company) => (body.force ? true : !company.apolloCheckedAt));
+    const batch = waiting.slice(0, limit);
+
+    const enriched: { id: string; name: string; fields: number }[] = [];
+    const failed: { id: string; name: string; error: string }[] = [];
+    for (const company of batch) {
+      if (Date.now() > deadlineAt) break;
+      try {
+        const report = await enrichCompany(company.id, { icpId, deadlineAt });
+        enriched.push({ id: company.id, name: company.name, fields: report.fieldsEnriched.length });
+      } catch (error) {
+        failed.push({
+          id: company.id,
+          name: company.name,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    const remaining = all.filter((company) => !company.apolloCheckedAt).length;
+    return {
+      enriched,
+      failed,
+      remaining,
+      processed: enriched.length + failed.length,
+      budgetExhausted: Date.now() > deadlineAt,
+      icpId,
+    };
+  });
+
   app.post('/api/enrichment/companies/:id', async (request, reply) => {
     const report = await enrichCompany((request.params as { id: string }).id);
     return { report };

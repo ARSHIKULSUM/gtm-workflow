@@ -1,7 +1,6 @@
 import { and, eq, ne } from 'drizzle-orm';
 import { db, schema } from '../../database/client.js';
 import { logger } from '../../utils/logger.js';
-import { newId } from '../../utils/ids.js';
 import { normalizeCompanyName } from '../../utils/text.js';
 import { normalizeDomain } from '../../utils/domain.js';
 import { searchCompaniesOnApollo, isApolloAvailable } from '../../integrations/apollo/apollo.js';
@@ -9,15 +8,7 @@ import { discoverCompaniesOnWikidata } from '../../integrations/wikidata/wikidat
 import { discoverCompaniesOnWikipedia } from '../../integrations/wikipedia/wikipedia.js';
 import { discoverCompaniesOnJobBoards } from '../../integrations/jobboards/index.js';
 import type { JobBoardHiringSignal } from '../../integrations/jobboards/types.js';
-import {
-  confidenceFor,
-  evidenceQualityFor,
-  hiringCandidate,
-  interpretationFor,
-  priorityFor,
-  recencyScoreFor,
-  relevanceFor,
-} from '../signals/detector.js';
+import { recordHiringSignal as recordCompanyHiringSignal } from '../signals/hiring.js';
 import { discoverCompaniesOnGoogleMaps } from '../../integrations/apify/maps.js';
 import { discoverCompaniesOnLinkedin, mapLinkedinCompanyToCompany } from '../../integrations/apify/linkedin.js';
 import { toErrorMessage } from '../../utils/errors.js';
@@ -115,81 +106,8 @@ function recordHiringSignal(
   const jobs = signal.roles
     .filter((role) => role.title && role.url)
     .map((role) => ({ title: role.title, url: role.url, publishedAt: role.publishedAt }));
-  if (!jobs.length) return;
-  const candidate = hiringCandidate(jobs, 1);
-  if (!candidate) return;
-
-  const known = db
-    .select()
-    .from(schema.buyingSignals)
-    .where(eq(schema.buyingSignals.companyId, companyId))
-    .all()
-    .find((row) => row.sourceUrl === jobs[0]?.url && row.status !== 'superseded');
-  if (known) {
-    // The wording of a signal is derived from the postings, so a run that
-    // knows more about the company rewrites it. A signal that a human has
-    // looked at is never rewritten.
-    if (known.status !== 'new') return;
-    db.update(schema.buyingSignals)
-      .set({
-        title: candidate.title,
-        description: candidate.description,
-        evidence: candidate.evidence,
-        publishedAt: candidate.publishedAt,
-        interpretation: interpretationFor(candidate),
-      })
-      .where(eq(schema.buyingSignals.id, known.id))
-      .run();
-    return;
-  }
-
-  const context = {
-    targetDepartments: icp.departments ?? [],
-    targetTitles: icp.targetJobTitles ?? [],
-    targetTechnologies: icp.technologies ?? [],
-    detectedTechnologies: [] as string[],
-  };
-  const relevance = relevanceFor(candidate, context);
-  const recency = recencyScoreFor(candidate.publishedAt);
-  const evidenceQuality = evidenceQualityFor({
-    provider: signal.source,
-    sourceType: 'job',
-    title: candidate.sourceTitle,
-    url: candidate.sourceUrl,
-    publishedAt: candidate.publishedAt,
-    snippet: candidate.evidence,
-    relevance: 0.7,
-    isPersonLevel: false,
-  });
-  const now = new Date().toISOString();
-  db.insert(schema.buyingSignals)
-    .values({
-      id: newId('sig'),
-      companyId,
-      contactId: null,
-      reportId: null,
-      signalType: candidate.signalType,
-      title: candidate.title,
-      description: candidate.description,
-      evidence: candidate.evidence,
-      sourceUrl: candidate.sourceUrl,
-      sourceTitle: candidate.sourceTitle,
-      publishedAt: candidate.publishedAt,
-      discoveredAt: now,
-      interpretation: interpretationFor(candidate),
-      relevanceScore: relevance,
-      recencyScore: recency,
-      evidenceQuality,
-      confidence: confidenceFor(relevance, recency, evidenceQuality),
-      priorityScore: priorityFor(relevance, recency, evidenceQuality),
-      status: 'new',
-      aiStatus: 'not_requested',
-      createdAt: now,
-    })
-    .run();
-  log.info('hiring signal recorded', { companyId, roles: jobs.length, source: signal.source });
+  recordCompanyHiringSignal(companyId, companyName, jobs, icp, signal.source);
 }
-
 /**
  * How well a candidate fits the ICP.
  *

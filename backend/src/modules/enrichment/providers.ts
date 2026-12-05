@@ -8,7 +8,16 @@ import { normalizeCompanyName } from '../../utils/text.js';
 import { crawlCompanySite, type FetchedPage } from '../../integrations/website/fetcher.js';
 import { detectTechnologies } from '../../integrations/tech/wappalyzer.js';
 import { parseEmployeeCount, parseInfobox } from '../../integrations/wikipedia/wikipedia.js';
-import { searchCompaniesOnApollo, isApolloAvailable } from '../../integrations/apollo/apollo.js';
+import {
+  enrichCompanyOnApollo,
+  fundingStageOf,
+  headquartersOf,
+  isApolloAvailable,
+  revenueOf,
+  searchPeopleOnApollo,
+  subIndustryOf,
+  technologiesOf,
+} from '../../integrations/apollo/apollo.js';
 import { httpRequest } from '../../integrations/http/client.js';
 import { listFieldEvidence } from '../verification/field-store.js';
 import type { CompanyRecord, ContactRecord, EnrichmentCandidate, EnrichmentProvider } from './provider.js';
@@ -88,26 +97,78 @@ export class ApolloProvider implements EnrichmentProvider {
 
   async enrichCompany(company: CompanyRecord): Promise<EnrichmentCandidate[]> {
     if (!isApolloAvailable()) return [];
-    const results = await searchCompaniesOnApollo({ q_keywords: company.name } as IcpSearchCriteria, 3);
-    const hit = results.find((result) => normalizeDomain(result.domain ?? '') === normalizeDomain(company.domain ?? ''));
-    if (!hit) return [];
+    const organization = await enrichCompanyOnApollo({
+      domain: company.domain,
+      linkedinUrl: company.linkedinUrl,
+      name: company.name,
+    });
+    // The company was asked about, so it is not asked again. Apollo does not
+    // know every company, and every question costs a credit.
+    if (!company.apolloCheckedAt) {
+      db.update(schema.companies)
+        .set({ apolloCheckedAt: new Date().toISOString() })
+        .where(eq(schema.companies.id, company.id))
+        .run();
+    }
+    if (!organization) return [];
+
+    // The organization id is the key of the company inside Apollo. It is kept
+    // on the company, because the job postings and the people of a company are
+    // only reachable by that id.
+    if (organization.id && organization.id !== company.apolloOrganizationId) {
+      db.update(schema.companies)
+        .set({ apolloOrganizationId: organization.id })
+        .where(eq(schema.companies.id, company.id))
+        .run();
+    }
+
     const out: EnrichmentCandidate[] = [];
-    if (hit.description) out.push({ field: 'description', value: hit.description, source: this.name });
-    if (hit.industry) out.push({ field: 'industry', value: hit.industry, source: this.name });
-    if (hit.subIndustry) out.push({ field: 'subIndustry', value: hit.subIndustry, source: this.name });
-    if (hit.employeeCount) out.push({ field: 'employeeCount', value: hit.employeeCount, source: this.name });
-    if (hit.website) out.push({ field: 'website', value: hit.website, source: this.name });
-    if (hit.linkedinUrl) out.push({ field: 'linkedinUrl', value: hit.linkedinUrl, source: this.name });
-    if (hit.headquarters) out.push({ field: 'headquarters', value: hit.headquarters, source: this.name, method: 'inferred' });
+    const sourceUrl = organization.website_url ?? organization.primary_domain ?? null;
+    const push = (field: string, value: string | number | null | undefined): void => {
+      if (value === null || value === undefined) return;
+      if (!String(value).trim()) return;
+      out.push({
+        field,
+        value: value as string | number,
+        source: this.name,
+        sourceUrl,
+        method: 'observed',
+        notes: 'Apollo organization record',
+      });
+    };
+
+    push('description', organization.short_description);
+    push('industry', organization.industry);
+    push('subIndustry', subIndustryOf(organization));
+    push('headquarters', headquartersOf(organization));
+    push('country', organization.country);
+    push('state', organization.state);
+    push('city', organization.city);
+    push('employeeCount', organization.estimated_num_employees);
+    push('revenueEstimate', revenueOf(organization));
+    push('fundingStage', fundingStageOf(organization));
+    push('linkedinUrl', organization.linkedin_url);
+    push('website', organization.website_url);
+
+    const technologies = technologiesOf(organization);
+    if (technologies.length) {
+      out.push({
+        field: 'technologies',
+        value: technologies.join(', '),
+        source: this.name,
+        sourceUrl,
+        method: 'observed',
+        notes: 'technologies listed by Apollo',
+      });
+    }
     return out;
   }
 
   async enrichContact(contact: ContactRecord): Promise<EnrichmentCandidate[]> {
     if (!isApolloAvailable() || !contact.companyId) return [];
     const company = db.select().from(schema.companies).where(eq(schema.companies.id, contact.companyId)).get();
-    if (!company || !company.domain) return [];
-    const mod = await import('../../integrations/apollo/apollo.js');
-    const people = await mod.searchPeopleOnApollo(company.domain, [contact.jobTitle ?? ''], 5);
+    if (!company || !company.apolloOrganizationId) return [];
+    const people = await searchPeopleOnApollo(company.apolloOrganizationId, [contact.jobTitle ?? ''], 5);
     const hit = people.find((person) => person.fullName.toLowerCase() === contact.fullName.toLowerCase());
     if (!hit) return [];
     const out: EnrichmentCandidate[] = [];
@@ -121,7 +182,8 @@ export class ApolloProvider implements EnrichmentProvider {
 
   getAvailableFields(entityType: 'company' | 'contact'): string[] {
     return entityType === 'company'
-      ? ['description', 'industry', 'subIndustry', 'employeeCount', 'website', 'linkedinUrl', 'headquarters']
+      ? ['description', 'industry', 'subIndustry', 'headquarters', 'country', 'state', 'city', 'employeeCount',
+        'revenueEstimate', 'fundingStage', 'website', 'linkedinUrl', 'technologies']
       : ['jobTitle', 'department', 'seniority', 'location', 'profileUrl'];
   }
 

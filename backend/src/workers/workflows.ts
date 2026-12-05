@@ -67,7 +67,7 @@ export async function workflowEnrichCompany(
   deadlineAt?: number,
 ): Promise<WorkflowResult> {
   if (!payload.companyId) throw new Error('companyId is required');
-  const report = await enrichCompany(payload.companyId, { deadlineAt });
+  const report = await enrichCompany(payload.companyId, { deadlineAt, icpId: payload.icpId ?? null });
   const contacts = db
     .select()
     .from(schema.contacts)

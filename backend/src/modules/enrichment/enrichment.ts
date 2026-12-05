@@ -7,6 +7,10 @@ import { listFieldEvidence } from '../verification/field-store.js';
 import { emailFromHunter, predictEmail, storeEmail } from './email.js';
 import { runWaterfall } from './waterfall.js';
 import { ApolloProvider, DatabaseProvider, WebsiteProvider, WikipediaProvider } from './providers.js';
+import { getApolloJobPostings } from '../../integrations/apollo/apollo.js';
+import { isRevenueRole } from '../../integrations/roles.js';
+import { recordHiringSignal } from '../signals/hiring.js';
+import { getIcp } from '../icp/icp.service.js';
 import type { EnrichmentCandidate, EnrichmentProvider } from './provider.js';
 
 const log = logger.child('enrichment');
@@ -25,8 +29,8 @@ export interface EnrichmentReport {
 }
 
 export const COMPANY_FIELDS = [
-  'description', 'products', 'industry', 'subIndustry', 'headquarters', 'country', 'employeeCount',
-  'revenueEstimate', 'fundingStage', 'website', 'careersUrl', 'technologies', 'linkedinUrl',
+  'description', 'products', 'industry', 'subIndustry', 'headquarters', 'country', 'state', 'city',
+  'employeeCount', 'revenueEstimate', 'fundingStage', 'website', 'careersUrl', 'technologies', 'linkedinUrl',
 ] as const;
 
 export const CONTACT_FIELDS = [
@@ -49,9 +53,19 @@ function defaultProviders(website: WebsiteProvider): EnrichmentProvider[] {
   return [new DatabaseProvider(), new ApolloProvider(), website, new WikipediaProvider()];
 }
 
+/** The Apollo organization id of a company, when it is known. */
+function readApolloOrganizationId(companyId: string): string | null {
+  const row = db
+    .select({ id: schema.companies.apolloOrganizationId })
+    .from(schema.companies)
+    .where(eq(schema.companies.id, companyId))
+    .get();
+  return row?.id ?? null;
+}
+
 export async function enrichCompany(
   companyId: string,
-  options: { deadlineAt?: number } = {},
+  options: { deadlineAt?: number; icpId?: string | null } = {},
 ): Promise<EnrichmentReport> {
   const company = db.select().from(schema.companies).where(eq(schema.companies.id, companyId)).get();
   if (!company) throw new Error('Company not found: ' + companyId);
@@ -134,6 +148,39 @@ export async function enrichCompany(
     }
   }
 
+  // The job postings of Apollo are a hiring signal that points at the job
+  // page itself, not at a job board that may have removed it.
+  if (options.icpId) {
+    try {
+      const icp = getIcp(options.icpId);
+      const organizationId = readApolloOrganizationId(companyId);
+      if (organizationId && icp) {
+        const postings = await getApolloJobPostings(organizationId);
+        const revenueJobs = postings
+          .filter((posting) => isRevenueRole(posting.title))
+          .map((posting) => ({ title: posting.title, url: posting.url, publishedAt: posting.publishedAt }));
+        if (revenueJobs.length) {
+          recordHiringSignal(
+            companyId,
+            company.name,
+            revenueJobs,
+            {
+              departments: icp.departments,
+              targetJobTitles: icp.targetJobTitles,
+              technologies: icp.technologies,
+            },
+            'apollo',
+          );
+        }
+      }
+    } catch (error) {
+      log.warn('the apollo hiring signal could not be recorded', {
+        companyId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   const after = currentEvidence('company', companyId);
   const patch: Record<string, unknown> = { lastUpdatedAt: new Date().toISOString() };
   const numeric = new Set(['employeeCount', 'revenueEstimate']);
@@ -141,6 +188,45 @@ export async function enrichCompany(
     if (field === 'technologies') continue;
     if (!(COMPANY_FIELDS as readonly string[]).includes(field) && field !== 'targetCustomers') continue;
     patch[field] = numeric.has(field) ? Number(evidence.value) : evidence.value;
+  }
+
+  // The technologies of the evidence, whichever provider found them, are put
+  // on the company. The website detection owns its own rows, so only the
+  // names that are missing are added.
+  const technologyEvidence = after.get('technologies');
+  const technologyNames = technologyEvidence
+    ? technologyEvidence.value.split(',').map((name) => name.trim()).filter(Boolean)
+    : [];
+  const technologySource = technologyEvidence?.source ?? 'apollo';
+  if (technologyNames.length) {
+    const known = new Set(
+      db
+        .select()
+        .from(schema.companyTechnologies)
+        .where(eq(schema.companyTechnologies.companyId, companyId))
+        .all()
+        .map((row) => row.name.toLowerCase()),
+    );
+    for (const name of technologyNames) {
+      if (known.has(name.toLowerCase())) continue;
+      known.add(name.toLowerCase());
+      db.insert(schema.companyTechnologies)
+        .values({
+          id: newId('tec'),
+          companyId,
+          name,
+          category: null,
+          version: null,
+          source: technologySource,
+          sourceUrl: null,
+          confidence: 55,
+          evidence: 'listed by ' + technologySource,
+        })
+        .run();
+    }
+    patch.technologies = Array.from(
+      new Set([...(company.technologies ?? []), ...detected.map((tech) => tech.name), ...technologyNames]),
+    );
   }
   const stillMissing = COMPANY_FIELDS.filter((field) => !after.has(field)).map(String);
   report.fieldsStillMissing = stillMissing;

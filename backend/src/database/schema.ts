@@ -69,6 +69,8 @@ export const companies = sqliteTable(
     careersUrl: text('careers_url'),
     careersCheckedAt: text('careers_checked_at'),
     careersCheckStatus: text('careers_check_status'),
+    apolloOrganizationId: text('apollo_organization_id'),
+    apolloCheckedAt: text('apollo_checked_at'),
     companyStatus: text('company_status'),
     discoverySource: text('discovery_source'),
     discoverySourceUrl: text('discovery_source_url'),

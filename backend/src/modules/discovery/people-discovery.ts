@@ -125,9 +125,11 @@ export async function discoverPeople(options: PeopleDiscoveryOptions): Promise<P
 
   const candidates: DiscoveredPerson[] = [];
 
-  if (company.domain && isApolloAvailable()) {
+  // Apollo answers the people of a company by its organization id, which is
+  // only known after the company was enriched.
+  if (company.apolloOrganizationId && isApolloAvailable()) {
     try {
-      const apolloPeople = await searchPeopleOnApollo(company.domain, targetTitles, 25);
+      const apolloPeople = await searchPeopleOnApollo(company.apolloOrganizationId, targetTitles, 25);
       candidates.push(...apolloPeople);
       report.providers.push('apollo');
     } catch (err) {

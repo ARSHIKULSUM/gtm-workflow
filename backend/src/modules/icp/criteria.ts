@@ -101,6 +101,28 @@ function listMatch(targets: string[] | undefined | null, value: string | null | 
   return 0;
 }
 
+/**
+ * The funding stage of a company and the stage a profile asks for.
+ *
+ * Apollo writes "Series A", a profile may store "series_a" and a person may
+ * write "series a". They are the same stage. "Pre-Seed" is not "Seed", so the
+ * comparison is an equality and not a containment.
+ */
+function normalizeStage(value: string | null | undefined): string {
+  return (value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .replace(/_round$/, '');
+}
+
+function stageMatches(observed: string | null | undefined, expected: string | null | undefined): boolean {
+  const left = normalizeStage(observed);
+  const right = normalizeStage(expected);
+  if (!left || !right) return false;
+  return left === right;
+}
+
 function containsTerm(text: string | null | undefined, terms: string[]): string | null {
   if (!text) return null;
   const lower = text.toLowerCase();
@@ -397,7 +419,7 @@ export function companyCriteria(
         ),
       );
     } else {
-      const ok = company.fundingStage.toLowerCase().includes(icp.fundingStage.toLowerCase());
+      const ok = stageMatches(company.fundingStage, icp.fundingStage);
       out.push(
         verdict(
           'fundingStage',

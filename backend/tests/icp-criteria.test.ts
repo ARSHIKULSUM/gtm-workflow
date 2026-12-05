@@ -131,6 +131,19 @@ describe('the ICP criterion engine', () => {
     expect(evaluation.unknown).toBeGreaterThan(0);
   });
 
+  it('matches a funding stage that is written differently', () => {
+    const icp = createIcp(FULL_ICP);
+
+    // Apollo writes "Series A", a profile may store "series_a".
+    const snake = { ...(FULL_COMPANY as unknown as Record<string, unknown>), fundingStage: 'series_a' } as never;
+    expect(byKey(companyCriteria(snake, icp, {}), 'fundingStage')?.status).toBe('pass');
+
+    // "Pre-Seed" is not "Seed".
+    const seedProfile = createIcp({ ...(FULL_ICP as unknown as Record<string, unknown>), fundingStage: 'Seed' } as never);
+    const preSeed = { ...(FULL_COMPANY as unknown as Record<string, unknown>), fundingStage: 'Pre-Seed' } as never;
+    expect(byKey(companyCriteria(preSeed, seedProfile, {}), 'fundingStage')?.status).toBe('fail');
+  });
+
   it('says why a criterion is unknown', () => {
     const icp = createIcp(FULL_ICP);
     const bare = { ...(FULL_COMPANY as unknown as Record<string, unknown>), employeeCount: null } as never;
