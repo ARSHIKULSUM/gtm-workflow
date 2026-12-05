@@ -6,6 +6,7 @@ import { env } from '../../config/env.js';
 import { minimaxJson, isMinimaxAvailable } from '../../integrations/minimax/minimax.js';
 import { getIcp, defaultWeights } from '../icp/icp.service.js';
 import { suppressionReason } from '../suppression/suppression.js';
+import { jobTitleMatches, readJobTitle } from '../../utils/job-title.js';
 
 const log = logger.child('qualification');
 
@@ -248,11 +249,18 @@ export function scoreDeterministically(
       roleReason = 'job title unknown';
       missingFields.push('jobTitle');
     } else {
-      const exact = listMatch(targets, contact.jobTitle);
-      roleRatio = exact > 0 ? exact : 0.25;
-      roleReason = exact > 0
-        ? 'title matches ICP targets: ' + contact.jobTitle
-        : 'title does not match ICP targets: ' + contact.jobTitle;
+      const read = readJobTitle(contact.jobTitle);
+      const matched = read.readable ? jobTitleMatches(targets, contact.jobTitle) : null;
+      if (!read.readable) {
+        roleRatio = 0;
+        roleReason = 'title does not name a role: ' + contact.jobTitle;
+        missingFields.push('jobTitle');
+      } else {
+        roleRatio = matched ? 1 : 0.25;
+        roleReason = matched
+          ? 'title matches ICP targets: ' + contact.jobTitle
+          : 'title does not match ICP targets: ' + contact.jobTitle;
+      }
     }
   }
   components.push(component('decisionMakerRole', 'Decision-maker role', weights.decisionMakerRole, roleRatio, roleReason,

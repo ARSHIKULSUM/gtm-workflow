@@ -2,6 +2,7 @@ import { schema } from '../../database/client.js';
 import { defaultWeights } from './icp.service.js';
 import { classifySaaS } from '../classification/saas.js';
 import { countryCodeFromName, countryNameFromCode } from '../../utils/country.js';
+import { jobTitleMatches, readJobTitle } from '../../utils/job-title.js';
 
 /**
  * The business models that are decided by the SaaS classifier.
@@ -833,17 +834,35 @@ export function contactCriteria(
   // ---- Target roles -----------------------------------------------------
   const targets = icp.targetJobTitles ?? [];
   if (targets.length) {
-    if (!title) {
+    const read = readJobTitle(title);
+    if (!title || !title.trim()) {
       out.push(verdict('decisionMakerRole', 'Target role', 'contact', 'unknown', 'the job title of the contact is unknown', weightOf(weights, 'decisionMakerRole'), null, targets.join(', ')));
-    } else {
-      const match = listMatch(targets, title);
+    } else if (!read.readable) {
+      // The text of a team page runs into the text around it, so a title
+      // like "Co-FounderA former U.S" names no role and decides nothing.
       out.push(
         verdict(
           'decisionMakerRole',
           'Target role',
           'contact',
-          match > 0 ? 'pass' : 'fail',
-          match > 0 ? 'the title "' + title + '" is one of the target roles' : 'the title "' + title + '" is not one of ' + targets.join(', '),
+          'unknown',
+          'the title "' + title + '" does not name a role, so the target roles cannot be checked',
+          weightOf(weights, 'decisionMakerRole'),
+          title,
+          targets.join(', '),
+        ),
+      );
+    } else {
+      const match = jobTitleMatches(targets, title);
+      out.push(
+        verdict(
+          'decisionMakerRole',
+          'Target role',
+          'contact',
+          match ? 'pass' : 'fail',
+          match
+            ? 'the title "' + title + '" is one of the target roles'
+            : 'the title "' + title + '" is not one of ' + targets.join(', '),
           weightOf(weights, 'decisionMakerRole'),
           title,
           targets.join(', '),
