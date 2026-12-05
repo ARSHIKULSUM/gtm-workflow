@@ -248,9 +248,12 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!isApolloAvailable()) {
       return reply.status(400).send({ error: 'APOLLO_API_KEY is not configured' });
     }
-    const body = (request.body ?? {}) as { limit?: number; icpId?: string; force?: boolean };
+    const body = (request.body ?? {}) as { limit?: number; icpId?: string; force?: boolean; budgetMs?: number };
     const limit = Math.max(1, Math.min(body.limit ?? 25, 200));
-    const budgetMs = 40_000;
+    // Every call ends with an upload of the whole snapshot to the store, so a
+    // longer run means fewer uploads. The budget stays well inside the time
+    // the function is allowed to run.
+    const budgetMs = Math.max(5_000, Math.min(body.budgetMs ?? 40_000, 120_000));
     const deadlineAt = Date.now() + budgetMs;
 
     const icpId = body.icpId ?? listIcps().find((icp) => icp.isActive)?.id ?? null;
