@@ -1,6 +1,7 @@
 import { schema } from '../../database/client.js';
 import { defaultWeights } from './icp.service.js';
 import { classifySaaS } from '../classification/saas.js';
+import { countryCodeFromName, countryNameFromCode } from '../../utils/country.js';
 
 /**
  * The business models that are decided by the SaaS classifier.
@@ -507,8 +508,12 @@ export function companyCriteria(
           'keywords',
           'Keywords match',
           'company',
-          hit ? 'pass' : 'fail',
-          hit ? 'the company text mentions "' + hit + '"' : 'the company text mentions none of ' + icpKeywords.join(', '),
+          hit ? 'pass' : 'unknown',
+          hit
+            ? 'the company text mentions "' + hit + '"'
+            : 'the company does not mention ' +
+              icpKeywords.join(', ') +
+              ' in its own words, which is not proof that it does not sell them',
           weightOf(weights, 'keywords'),
           text.slice(0, 240),
           icpKeywords.join(', '),
@@ -716,6 +721,85 @@ export function companyCriteria(
   return out;
 }
 
+/**
+ * The ISO-3166 code of a place, when the place names a country.
+ *
+ * "United States", "USA" and "US" are one country and are read as one.
+ * A city is not a country and never gets a code.
+ */
+function countryCodeOf(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const byName = countryCodeFromName(trimmed);
+  if (byName) return byName;
+  // A two letter code is a country, a longer string is a place that is not one.
+  if (trimmed.length !== 2) return null;
+  const asCode = countryNameFromCode(trimmed);
+  return asCode && asCode.toLowerCase() !== trimmed.toLowerCase() ? asCode.toLowerCase() : null;
+}
+
+/**
+ * Where the contact is, as far as the data says.
+ *
+ * A profile asks for a place, and a place can be a country, a state or a
+ * city. The data of a contact is a free text place, the data of the company
+ * is a country, a state and a city.
+ *
+ * A city never proves a country, but a contact in "San Francisco" is in the
+ * United States: when the profile asks for a country, the country of the
+ * company is the answer. Reading "San Francisco" as the place and asking
+ * whether it contains "United States" failed every contact of a company in
+ * the country, which is how a real account was thrown away by a string.
+ */
+function contactLocationVerdict(
+  expected: string,
+  contact: ContactRow | null | undefined,
+  company: CompanyRow,
+): { status: CriterionStatus; observed: string | null; reason: string } {
+  const wanted = expected.trim();
+  const contactPlace = (contact?.location ?? '').trim();
+  const country = (company.country ?? '').trim();
+  const state = (company.state ?? '').trim();
+  const city = (company.city ?? '').trim();
+  const places = [contactPlace, country, state, city].filter((place) => place.length > 0);
+
+  if (!wanted || !places.length) {
+    return { status: 'unknown', observed: null, reason: 'the location of the contact is unknown' };
+  }
+
+  // The words of the place itself, so "San Francisco, United States" answers
+  // a question about the United States.
+  for (const place of places) {
+    if (place.toLowerCase().includes(wanted.toLowerCase())) {
+      return { status: 'pass', observed: place, reason: 'the contact is in ' + place };
+    }
+  }
+
+  const wantedCode = countryCodeOf(wanted);
+  if (wantedCode) {
+    for (const place of places) {
+      if (countryCodeOf(place) === wantedCode) {
+        return { status: 'pass', observed: place, reason: 'the contact is in ' + place };
+      }
+    }
+    // The profile asks for a country and the country of the company is the
+    // answer. When it is not known, the place of the contact cannot decide it.
+    const known = places.find((place) => countryCodeOf(place) !== null);
+    if (!known) {
+      return {
+        status: 'unknown',
+        observed: contactPlace || city || state || country,
+        reason: 'the country of the contact is unknown, so "' + wanted + '" cannot be checked',
+      };
+    }
+    return { status: 'fail', observed: known, reason: 'the contact is in ' + known + ', the profile asks for ' + wanted };
+  }
+
+  const observed = contactPlace || city || state || country;
+  return { status: 'fail', observed, reason: 'the contact is in ' + observed + ', the profile asks for ' + wanted };
+}
+
 /** Every criterion of the profile that is about one person. */
 export function contactCriteria(
   contact: ContactRow | null | undefined,
@@ -837,24 +921,19 @@ export function contactCriteria(
 
   // ---- Contact location --------------------------------------------------
   if (icp.contactLocation) {
-    const location = contact.location ?? company.city ?? company.state ?? company.country ?? null;
-    if (!location) {
-      out.push(verdict('contactLocation', 'Contact location', 'contact', 'unknown', 'the location of the contact is unknown', weightOf(weights, 'contactLocation'), null, icp.contactLocation));
-    } else {
-      const ok = location.toLowerCase().includes(icp.contactLocation.toLowerCase());
-      out.push(
-        verdict(
-          'contactLocation',
-          'Contact location',
-          'contact',
-          ok ? 'pass' : 'fail',
-          ok ? 'the contact is in ' + location : 'the contact is in ' + location + ', the profile asks for ' + icp.contactLocation,
-          weightOf(weights, 'contactLocation'),
-          location,
-          icp.contactLocation,
-        ),
-      );
-    }
+    const located = contactLocationVerdict(icp.contactLocation, contact, company);
+    out.push(
+      verdict(
+        'contactLocation',
+        'Contact location',
+        'contact',
+        located.status,
+        located.reason,
+        weightOf(weights, 'contactLocation'),
+        located.observed,
+        icp.contactLocation,
+      ),
+    );
   }
 
   return out;
