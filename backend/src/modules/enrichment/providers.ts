@@ -150,7 +150,10 @@ export class ApolloProvider implements EnrichmentProvider {
     push('linkedinUrl', organization.linkedin_url);
     push('website', organization.website_url);
 
-    const technologies = technologiesOf(organization);
+    // Apollo lists every technology it knows for a company, which is often
+    // several hundred names. The first ones are enough for a target stack, and
+    // the full list would fill the database with rows that nobody reads.
+    const technologies = technologiesOf(organization).slice(0, 25);
     if (technologies.length) {
       out.push({
         field: 'technologies',
