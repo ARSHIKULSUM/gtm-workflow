@@ -50,62 +50,54 @@ const CACHE_BYTES_KEPT = 4_000_000;
  * The rows are dropped before the copy is taken, so the copy itself is
  * small, and the freed pages are given back with a vacuum.
  */
-export function trimHistory(options: { usageRows?: number; cacheBytes?: number } = {}): { usage: number; cache: number } {
+/**
+ * Drop the history from the copy of the database.
+ *
+ * The copy is a file of its own, so the pages that are freed can be given
+ * back with a vacuum, which cannot be done while the workspace is in use.
+ * The workspace keeps its history; only the copy that travels to the store
+ * is small.
+ */
+export function trimCopy(file: string, options: { usageRows?: number; cacheBytes?: number } = {}): void {
   const usageRows = options.usageRows ?? USAGE_ROWS_KEPT;
   const cacheBytes = options.cacheBytes ?? CACHE_BYTES_KEPT;
-  let usage = 0;
-  let cache = 0;
+  const copy = new Database(file);
   try {
-    usage = sqlite
-      .prepare(
-        'DELETE FROM provider_usage WHERE id IN (SELECT id FROM provider_usage ORDER BY created_at DESC LIMIT -1 OFFSET ?)',
-      )
-      .run(usageRows).changes;
-  } catch (err) {
-    logger.child('database').debug('the provider usage could not be trimmed', { err: String(err) });
-  }
-  try {
-    const rows = sqlite
-      .prepare('SELECT id, LENGTH(body) AS size FROM http_cache ORDER BY fetched_at DESC')
-      .all() as { id: string; size: number | null }[];
+    copy.exec(
+      'DELETE FROM provider_usage WHERE id IN (SELECT id FROM provider_usage ORDER BY created_at DESC LIMIT -1 OFFSET ' +
+        usageRows +
+        ')',
+    );
+    const rows = copy.prepare('SELECT id, LENGTH(body) AS size FROM http_cache ORDER BY fetched_at DESC').all() as {
+      id: string;
+      size: number | null;
+    }[];
     let bytes = 0;
     let keep = rows.length;
-    for (const row of rows) {
-      bytes += row.size ?? 0;
+    for (let index = 0; index < rows.length; index += 1) {
+      bytes += rows[index].size ?? 0;
       if (bytes > cacheBytes) {
-        keep = rows.indexOf(row);
+        keep = index;
         break;
       }
     }
     if (keep < rows.length) {
-      cache = sqlite
-        .prepare('DELETE FROM http_cache WHERE id IN (SELECT id FROM http_cache ORDER BY fetched_at DESC LIMIT -1 OFFSET ?)')
-        .run(keep).changes;
+      copy.exec('DELETE FROM http_cache WHERE id IN (SELECT id FROM http_cache ORDER BY fetched_at DESC LIMIT -1 OFFSET ' + keep + ')');
     }
+    copy.exec('VACUUM');
   } catch (err) {
-    logger.child('database').debug('the cache could not be trimmed', { err: String(err) });
+    logger.child('database').warn('the copy of the database could not be trimmed', { err: String(err) });
+  } finally {
+    copy.close();
   }
-  if (usage || cache) {
-    try {
-      const pages = (sqlite.pragma('page_count', { simple: true }) as number) ?? 0;
-      const free = (sqlite.pragma('freelist_count', { simple: true }) as number) ?? 0;
-      if (pages > 0 && free > pages / 4) {
-        sqlite.exec('VACUUM');
-        logger.child('database').info('the database was compacted', { pages, free, usage, cache });
-      }
-    } catch (err) {
-      logger.child('database').debug('the database could not be compacted', { err: String(err) });
-    }
-  }
-  return { usage, cache };
 }
 
 /** A consistent copy of the database, used for the hosted snapshot. */
 export async function backupBytes(): Promise<Buffer> {
-  trimHistory();
   const target = path.join(os.tmpdir(), `opengtm-snapshot-${process.pid}-${Date.now()}.db`);
   await sqlite.backup(target);
   try {
+    trimCopy(target);
     return fs.readFileSync(target);
   } finally {
     fs.rmSync(target, { force: true });

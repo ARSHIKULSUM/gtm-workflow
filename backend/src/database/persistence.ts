@@ -496,7 +496,10 @@ export async function restoreSnapshotIfMissing(dbFile: string): Promise<boolean>
       } catch (error) {
         // A store that cannot be reached at all is not going to answer on the
         // next try either, but a store that was too slow is worth another go.
+        // The connection that was too slow is dropped, because a connection
+        // that hung once tends to hang again.
         readFailed = true;
+        client = null;
         log.warn('the snapshot could not be read from the hosted store', {
           attempt,
           err: String(error),
