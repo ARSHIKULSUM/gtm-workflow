@@ -340,7 +340,10 @@ describe('the hosted database snapshot', () => {
     });
     // The newer snapshot in the store must survive.
     expect(insert).toBeUndefined();
-    expect(persistenceStatus().uploadsAllowed).toBe(false);
+    // The block is not for ever: this instance may still write when it holds
+    // at least as much work as the store, so it is not the fatal flag.
+    expect(persistenceStatus().uploadsAllowed).toBe(true);
+    expect(persistenceStatus().uploadBlocked).toBe(true);
   });
 
   it('uploads the database after a write', async () => {

@@ -1,9 +1,13 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { gunzip, gzip } from 'node:zlib';
 import { promisify } from 'node:util';
+import Database from 'better-sqlite3';
 import type { Client } from '@libsql/client/http';
 import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
+import { dbFile } from './db-path.js';
 
 const log = logger.child('persistence');
 
@@ -103,6 +107,16 @@ let lastRestoreTimings: RestoreTimings = emptyTimings();
  * so an instance that did not restore never uploads.
  */
 let uploadsAllowed = true;
+
+/**
+ * Whether the store holds work that this instance does not have.
+ *
+ * Two instances can hold the same workspace and write to it at the same time.
+ * The one that wrote first keeps the store, and the one that wrote second
+ * sees a snapshot that is not the one it restored. This flag says that the
+ * store is ahead, so the next write compares the work before it writes.
+ */
+let uploadBlocked = false;
 
 /**
  * The timestamp of the snapshot this instance restored.
@@ -246,6 +260,84 @@ async function storedSnapshotAt(): Promise<string | null> {
 }
 
 /**
+ * The tables that say how much work a database holds.
+ *
+ * A snapshot that holds fewer rows than the local database is older work.
+ * A snapshot that holds more is newer work.
+ */
+const LINEAGE_TABLES = ['companies', 'contacts', 'enrichment_records', 'buying_signals'];
+
+/** The number of rows of a table, when the table can be read. */
+function countRows(database: Database.Database, table: string): number | null {
+  try {
+    const row = database.prepare('SELECT COUNT(*) AS count FROM ' + table).get() as { count?: number } | undefined;
+    return Number(row?.count ?? 0);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a database holds at least as much work as a stored snapshot.
+ *
+ * The tables that count are the ones that carry the work: the companies that
+ * were found, the people who were found and the fields that were filled in.
+ * A table the stored snapshot does not have is a table that was added later,
+ * and the local database cannot be compared with it, so the answer is no.
+ */
+export function databaseHoldsAtLeastAsMuch(localPath: string, storedBytes: Buffer): boolean {
+  const comparePath = path.join(os.tmpdir(), 'opengtm-compare-' + process.pid + '-' + Date.now() + '.db');
+  let stored: Database.Database | null = null;
+  let local: Database.Database | null = null;
+  try {
+    fs.writeFileSync(comparePath, storedBytes);
+    stored = new Database(comparePath, { readonly: true });
+    local = new Database(localPath, { readonly: true });
+    for (const table of LINEAGE_TABLES) {
+      const storedCount = countRows(stored, table);
+      const localCount = countRows(local, table);
+      if (storedCount === null || localCount === null) return false;
+      if (localCount < storedCount) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    try { stored?.close(); } catch { /* the file is gone either way */ }
+    try { local?.close(); } catch { /* the file is gone either way */ }
+    try { fs.rmSync(comparePath, { force: true }); } catch { /* the file is gone either way */ }
+  }
+}
+
+/** Whether this instance holds at least as much work as the stored snapshot. */
+function holdsAtLeastAsMuch(storedBytes: Buffer): boolean {
+  return databaseHoldsAtLeastAsMuch(dbFile, storedBytes);
+}
+
+/**
+ * The stored snapshot as it is, without changing what this instance restored.
+ *
+ * The timestamp of the snapshot this instance restored is what says whether
+ * the store moved on, so reading the snapshot for a comparison must not
+ * change it.
+ */
+async function storedSnapshotBytes(): Promise<Buffer | null> {
+  if (!isSyncEnabled) return null;
+  try {
+    const result = await (await remote()).execute({
+      sql: 'SELECT snapshot FROM ' + SNAPSHOT_TABLE + ' WHERE name = ?',
+      args: [SNAPSHOT_NAME],
+    });
+    const row = result.rows[0] as unknown as { snapshot?: Uint8Array } | undefined;
+    if (!row?.snapshot) return null;
+    return await unpackSnapshot(Buffer.from(row.snapshot));
+  } catch (error) {
+    log.warn('the stored snapshot could not be read for a comparison', { err: String(error) });
+    return null;
+  }
+}
+
+/**
  * Put the database in the store.
  *
  * The table is only created when the store says it does not exist, so an
@@ -258,11 +350,22 @@ async function store(bytes: Buffer): Promise<number> {
   const stored = await storedSnapshotAt();
   if (stored !== null && restoredSnapshotAt !== null && stored !== restoredSnapshotAt) {
     // The store holds a snapshot that is not the one this instance restored,
-    // so another instance wrote after that restore. Uploading now would
-    // replace newer work with work that may be older, so this instance
-    // keeps its hands off the store.
-    uploadsAllowed = false;
-    throw new Error('the hosted store holds a newer snapshot, so this instance does not upload');
+    // so another instance wrote after that restore. The timestamp is not a
+    // comparison of the work: when this instance holds at least as much as
+    // the store, the work it would replace is work it has already done, and
+    // it writes. When it holds less, it keeps its hands off the store and
+    // tries again on the next write.
+    const storedBytes = await storedSnapshotBytes();
+    const ahead = storedBytes ? holdsAtLeastAsMuch(storedBytes) : false;
+    if (!ahead) {
+      uploadBlocked = true;
+      throw new Error('the hosted store holds a newer snapshot, so this instance does not upload');
+    }
+    uploadBlocked = false;
+    log.info('the hosted store holds a newer snapshot, but this instance holds at least as much work', {
+      restoredSnapshotAt,
+      storedAt: stored,
+    });
   }
   const updatedAt = new Date().toISOString();
   try {
@@ -567,6 +670,7 @@ export function persistenceStatus(): {
   restore: RestoreState;
   restoreTimings: RestoreTimings;
   uploadsAllowed: boolean;
+  uploadBlocked: boolean;
 } {
   return {
     enabled: isSyncEnabled,
@@ -586,6 +690,9 @@ export function persistenceStatus(): {
     restoreTimings: { ...lastRestoreTimings },
     // False means this instance must not overwrite the stored database.
     uploadsAllowed,
+    // True means the store holds work this instance does not have, so the
+    // next write compares the work before it writes.
+    uploadBlocked,
   };
 }
 
