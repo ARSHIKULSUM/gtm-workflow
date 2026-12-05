@@ -248,7 +248,13 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!isApolloAvailable()) {
       return reply.status(400).send({ error: 'APOLLO_API_KEY is not configured' });
     }
-    const body = (request.body ?? {}) as { limit?: number; icpId?: string; force?: boolean; budgetMs?: number };
+    const body = (request.body ?? {}) as {
+      limit?: number;
+      icpId?: string;
+      force?: boolean;
+      budgetMs?: number;
+      only?: string[];
+    };
     const limit = Math.max(1, Math.min(body.limit ?? 25, 200));
     // Every call ends with an upload of the whole snapshot to the store, so a
     // longer run means fewer uploads. The budget stays well inside the time
@@ -266,7 +272,11 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     for (const company of batch) {
       if (Date.now() > deadlineAt) break;
       try {
-        const report = await enrichCompany(company.id, { icpId, deadlineAt });
+        const report = await enrichCompany(company.id, {
+          icpId,
+          deadlineAt,
+          only: Array.isArray(body.only) ? body.only : null,
+        });
         enriched.push({ id: company.id, name: company.name, fields: report.fieldsEnriched.length });
       } catch (error) {
         failed.push({

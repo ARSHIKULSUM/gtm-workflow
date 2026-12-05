@@ -49,8 +49,19 @@ function currentEvidence(entityType: 'company' | 'contact', entityId: string): M
   return map;
 }
 
-function defaultProviders(website: WebsiteProvider): EnrichmentProvider[] {
-  return [new DatabaseProvider(), new ApolloProvider(), website, new WikipediaProvider()];
+/**
+ * The providers of a run.
+ *
+ * A run can ask for one provider only. The website crawl is the slow part of
+ * an enrichment, and a run that only needs the fields of one provider should
+ * not pay for it.
+ */
+function defaultProviders(website: WebsiteProvider, only?: string[] | null): EnrichmentProvider[] {
+  const providers = [new DatabaseProvider(), new ApolloProvider(), website, new WikipediaProvider()];
+  if (!only || !only.length) return providers;
+  const wanted = new Set(only.map((name) => name.trim().toLowerCase()).filter(Boolean));
+  if (!wanted.size) return providers;
+  return providers.filter((provider) => wanted.has(provider.name));
 }
 
 /** The Apollo organization id of a company, when it is known. */
@@ -65,7 +76,7 @@ function readApolloOrganizationId(companyId: string): string | null {
 
 export async function enrichCompany(
   companyId: string,
-  options: { deadlineAt?: number; icpId?: string | null } = {},
+  options: { deadlineAt?: number; icpId?: string | null; only?: string[] | null } = {},
 ): Promise<EnrichmentReport> {
   const company = db.select().from(schema.companies).where(eq(schema.companies.id, companyId)).get();
   if (!company) throw new Error('Company not found: ' + companyId);
@@ -84,7 +95,7 @@ export async function enrichCompany(
   };
 
   const website = new WebsiteProvider({ deadlineAt: options.deadlineAt });
-  const providers = defaultProviders(website);
+  const providers = defaultProviders(website, options.only);
   const waterfall = await runWaterfall('company', company, { providers });
 
   report.fieldsEnriched = waterfall.enrichedFields;
