@@ -4,7 +4,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { backendRoot, dbFile, repoRoot, resolveDbPath } from './db-path.js';
-import { blockUploads, restoreState, scheduleSnapshot } from './persistence.js';
+import { blockUploads, clearWriteAheadLogs, restoreState, scheduleSnapshot } from './persistence.js';
 import { logger } from '../utils/logger.js';
 import * as schema from './schema.js';
 
@@ -36,6 +36,9 @@ export const sqlite = (() => {
       kept,
     });
     fs.rmSync(dbFile, { force: true });
+    // The log of the file that was removed would be replayed over the next
+    // database that is put back at this path.
+    clearWriteAheadLogs(dbFile);
     return new Database(dbFile);
   }
 })();

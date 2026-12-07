@@ -383,6 +383,25 @@ export function blockUploads(reason: string): void {
   log.warn('this instance will not write to the hosted store', { reason });
 }
 /**
+ * Remove the write-ahead log of a database file.
+ *
+ * The database runs in write-ahead mode, so the log beside the file holds
+ * the pages of the last transactions. A log that belongs to another database
+ * is replayed over the file when SQLite opens it, and a restored database
+ * that was put back next to an old log reads as the empty database the log
+ * was written for. The log of the file that is about to be written is stale
+ * by definition, so it goes.
+ */
+export function clearWriteAheadLogs(dbFile: string): void {
+  for (const suffix of ['-wal', '-shm']) {
+    try {
+      fs.rmSync(dbFile + suffix, { force: true });
+    } catch {
+      // A log that is not there is a log that is gone.
+    }
+  }
+}
+/**
  * Put the database in the store.
  *
  * The table is only created when the store says it does not exist, so an
@@ -583,6 +602,10 @@ export async function restoreSnapshotIfMissing(dbFile: string): Promise<boolean>
       log.warn('the stored snapshot is not a database and was ignored', { bytes: snapshot.length });
       return false;
     }
+    // The log of an older database that sat beside the file is replayed over
+    // the restored file when SQLite opens it, and the restored database then
+    // reads as the empty one the log was written for.
+    clearWriteAheadLogs(dbFile);
     const writeStart = Date.now();
     fs.writeFileSync(dbFile, snapshot);
     lastRestoreTimings.writeMs = Date.now() - writeStart;
