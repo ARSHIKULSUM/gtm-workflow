@@ -352,6 +352,37 @@ async function storedSnapshotBytes(): Promise<Buffer | null> {
 }
 
 /**
+ * Whether this instance may write over the snapshot in the store.
+ *
+ * An instance that restored the snapshot may write over it: it is the same
+ * work. An instance that did not restore it - because a database file was
+ * already there - has to prove that it holds at least as much work, or the
+ * write would replace the workspace of the store with an older one, or with
+ * an empty database.
+ */
+export function mayOverwriteStore(
+  storedAt: string | null,
+  restoredAt: string | null,
+  holdsAtLeastAsMuchWork: boolean,
+): boolean {
+  // The store holds nothing to lose.
+  if (storedAt === null) return true;
+  // The store holds the snapshot this instance restored.
+  if (storedAt === restoredAt) return true;
+  return holdsAtLeastAsMuchWork;
+}
+
+/**
+ * Keep this instance from writing to the store.
+ *
+ * An instance that could not put the stored database back holds an empty
+ * database, and an empty database in the store is a lost workspace.
+ */
+export function blockUploads(reason: string): void {
+  uploadsAllowed = false;
+  log.warn('this instance will not write to the hosted store', { reason });
+}
+/**
  * Put the database in the store.
  *
  * The table is only created when the store says it does not exist, so an
@@ -362,16 +393,21 @@ async function storedSnapshotBytes(): Promise<Buffer | null> {
 async function store(bytes: Buffer): Promise<number> {
   const packed = await packSnapshot(bytes);
   const stored = await storedSnapshotAt();
-  if (stored !== null && restoredSnapshotAt !== null && stored !== restoredSnapshotAt) {
+  if (stored !== null && stored !== restoredSnapshotAt) {
     // The store holds a snapshot that is not the one this instance restored,
     // so another instance wrote after that restore. The timestamp is not a
     // comparison of the work: when this instance holds at least as much as
     // the store, the work it would replace is work it has already done, and
     // it writes. When it holds less, it keeps its hands off the store and
     // tries again on the next write.
+    //
+    // An instance that never restored the snapshot, because a database file
+    // was already there, has no restored timestamp to compare with. It has
+    // to prove that it holds at least as much work before it writes, or a
+    // local database that is empty or old replaces the workspace.
     const storedBytes = await storedSnapshotBytes();
     const ahead = storedBytes ? holdsAtLeastAsMuch(storedBytes) : false;
-    if (!ahead) {
+    if (!mayOverwriteStore(stored, restoredSnapshotAt, ahead)) {
       uploadBlocked = true;
       throw new Error('the hosted store holds a newer snapshot, so this instance does not upload');
     }

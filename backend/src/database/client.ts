@@ -4,7 +4,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { backendRoot, dbFile, repoRoot, resolveDbPath } from './db-path.js';
-import { restoreState, scheduleSnapshot } from './persistence.js';
+import { blockUploads, restoreState, scheduleSnapshot } from './persistence.js';
 import { logger } from '../utils/logger.js';
 import * as schema from './schema.js';
 
@@ -21,8 +21,19 @@ export const sqlite = (() => {
     // an empty database. A file that was already there is a real problem and
     // is reported.
     if (restoreState() !== 'restored') throw error;
+    // The restored database cannot be opened. It is kept aside instead of
+    // being thrown away, and this instance never writes to the store: an
+    // empty database in the store is a lost workspace.
+    const kept = dbFile + '.restore-failed.db';
+    try {
+      fs.copyFileSync(dbFile, kept);
+    } catch {
+      // The copy is a courtesy, not a requirement.
+    }
+    blockUploads('the restored database could not be opened');
     logger.child('database').warn('the restored database could not be opened, starting empty', {
       err: String(error),
+      kept,
     });
     fs.rmSync(dbFile, { force: true });
     return new Database(dbFile);
