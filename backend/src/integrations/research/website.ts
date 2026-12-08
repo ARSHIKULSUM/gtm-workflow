@@ -67,10 +67,106 @@ export function extractArticleSnippets(html: string, limit = 2): string[] {
  * Job postings published on a careers page.
  * Only what the page actually states is captured - nothing is inferred.
  */
+/**
+ * The roles a careers page publishes as structured data.
+ *
+ * A company that lists its roles with schema.org writes the exact title of
+ * every role there, with the link and the date. Reading the links of the
+ * page instead gives the title as the card renders it, which runs the role
+ * into its location and reads "Sales StrategistLondon or San Francisco".
+ * What the employer published is read first, because it is what the
+ * employer published.
+ */
+export function extractStructuredJobPostings(html: string, pageUrl: string): JobPosting[] {
+  const out: JobPosting[] = [];
+  const $ = cheerio.load(html);
+
+  const textOf = (value: unknown): string | null => {
+    if (typeof value !== 'string') return null;
+    const stripped = clean(cheerio.load(value).text());
+    return stripped ? stripped.slice(0, 400) : null;
+  };
+
+  const locationOf = (node: Record<string, unknown>): string | null => {
+    const raw = node.jobLocation;
+    const places = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    const names: string[] = [];
+    for (const place of places) {
+      if (!place || typeof place !== 'object') continue;
+      const address = (place as Record<string, unknown>).address as Record<string, unknown> | undefined;
+      const locality = address?.addressLocality ?? place.addressLocality;
+      const country = address?.addressCountry ?? place.addressCountry;
+      const label = [locality, country].filter(Boolean).map((item) => String(item)).join(', ');
+      if (label && !names.includes(label)) names.push(label);
+    }
+    return names.length ? names.slice(0, 2).join(' / ') : null;
+  };
+
+  const walk = (node: unknown, visit: (item: Record<string, unknown>) => void): void => {
+    if (Array.isArray(node)) {
+      node.forEach((item) => walk(item, visit));
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    visit(node as Record<string, unknown>);
+    const graph = (node as Record<string, unknown>)['@graph'];
+    if (Array.isArray(graph)) graph.forEach((item) => walk(item, visit));
+  };
+
+  $('script[type="application/ld+json"]').each((_, el) => {
+    const raw = $(el).text().trim();
+    if (!raw) return;
+    let data: unknown;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    walk(data, (node) => {
+      const type = node['@type'];
+      const types = Array.isArray(type) ? type.map((item) => String(item)) : [String(type ?? '')];
+      if (!types.includes('JobPosting')) return;
+      const title = clean(String(node.title ?? ''));
+      if (!title || title.length > 120) return;
+      let url = String(node.url ?? '');
+      if (url) {
+        try {
+          url = new URL(url, pageUrl).toString();
+        } catch {
+          url = '';
+        }
+      }
+      if (!url) return;
+      const description = textOf(node.description);
+      const department =
+        /(sales|marketing|revenue|customer success|engineering|product|operations|finance|people|partnerships?|support)/i.exec(title)?.[1]?.toLowerCase() ?? null;
+      const posted = String(node.datePosted ?? '');
+      const postedAt = /^\d{4}-\d{2}-\d{2}/.test(posted) ? posted.slice(0, 10) : extractPublishedDate(description ?? '');
+      out.push({
+        title,
+        location: locationOf(node),
+        department,
+        description,
+        postedAt,
+        url,
+      });
+    });
+  });
+
+  return out;
+}
+
 export function extractJobPostings(html: string, pageUrl: string): JobPosting[] {
   const $ = cheerio.load(html);
   const seen = new Set<string>();
   const jobs: JobPosting[] = [];
+
+  // What the employer published as structured data comes first.
+  for (const job of extractStructuredJobPostings(html, pageUrl)) {
+    if (seen.has(job.url)) continue;
+    seen.add(job.url);
+    jobs.push(job);
+  }
 
   $('a[href]').each((_, el) => {
     const anchor = $(el);
@@ -89,21 +185,40 @@ export function extractJobPostings(html: string, pageUrl: string): JobPosting[] 
     // page furniture, so the heading is preferred over the whole link text.
     const heading = clean(anchor.find('h1, h2, h3, h4, h5, h6').first().text());
     const anchorText = clean(anchor.text());
-    const rawTitle = heading.length >= 3 && heading.length <= 120 ? heading : anchorText;
+
+    // The badges next to the title are the location as the employer states it.
+    const spanTexts: string[] = [];
+    anchor.find('span').each((__, span) => {
+      const text = clean($(span).text());
+      if (!text || text.length > 40) return;
+      if (/^apply$/i.test(text)) return;
+      if (spanTexts.includes(text)) return;
+      spanTexts.push(text);
+    });
+
+    // The badge is the location, not the title, so the title of a role is
+    // what comes before it. A job card says the role in one of two ways:
+    // a heading, or the first thing inside the link. Without this the title
+    // of a role ran into its location and read "Sales StrategistLondon or
+    // San Francisco".
+    const hasHeading = heading.length >= 3 && heading.length <= 120;
+    let rawTitle = hasHeading ? heading : anchorText;
+    if (!hasHeading) {
+      const firstSpan = spanTexts[0] ?? null;
+      if (firstSpan && anchorText.startsWith(firstSpan)) {
+        rawTitle = firstSpan;
+      } else if (spanTexts.length) {
+        const cut = anchorText.indexOf(spanTexts[0]!);
+        if (cut > 0) rawTitle = anchorText.slice(0, cut);
+      }
+    }
     const title = rawTitle.replace(/\s*\bapply\b\s*$/i, '').trim();
     if (title.length < 3 || title.length > 120) return;
     if (seen.has(absolute)) return;
     seen.add(absolute);
 
-    // The badges next to the title are the location as the employer states it.
-    const badges: string[] = [];
-    anchor.find('span').each((__, span) => {
-      const text = clean($(span).text());
-      if (!text || text.length > 40) return;
-      if (/^apply$/i.test(text)) return;
-      if (badges.includes(text)) return;
-      badges.push(text);
-    });
+    // What is left of the badges is the location as the employer states it.
+    const badges: string[] = spanTexts.filter((text) => text !== title);
     const location = badges.length ? badges.slice(0, 2).join(', ') : null;
 
     const department =
@@ -176,6 +291,60 @@ function scoreFor(sourceType: string, title: string, snippet: string): number {
 }
 
 /**
+ * The pages of a company that are worth reading, in the order they are worth
+ * reading them.
+ *
+ * The workspace often already knows the careers page: the careers sweep read
+ * it once and stored it. That page is worth more than any guessed path, so
+ * it comes first. Then the careers and news pages the homepage itself links
+ * to, because a link on the homepage is evidence that the page exists. The
+ * guessed paths come last: nine of them used to fill the whole page budget
+ * before the real careers page was ever read, so the research reported the
+ * company as having no hiring signal while its own careers page was public.
+ */
+export function planPageCandidates(input: {
+  domain: string;
+  links: { href: string }[];
+  knownCareersUrl?: string | null;
+}): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (url: string): void => {
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    out.push(url);
+  };
+  const pathOf = (href: string): string | null => {
+    try {
+      return new URL(href).pathname;
+    } catch {
+      return null;
+    }
+  };
+
+  // The careers page the workspace already read.
+  const known = input.knownCareersUrl;
+  if (known && normalizeDomain(known) === input.domain) push(known);
+
+  // The careers pages the homepage links to.
+  for (const link of input.links) {
+    if (normalizeDomain(link.href) !== input.domain) continue;
+    const pathname = pathOf(link.href);
+    if (pathname && CAREERS_PATH.test(pathname)) push(link.href);
+  }
+  // The news pages the homepage links to.
+  for (const link of input.links) {
+    if (normalizeDomain(link.href) !== input.domain) continue;
+    const pathname = pathOf(link.href);
+    if (pathname && NEWSY_PATH.test(pathname)) push(link.href);
+  }
+  // The paths that are only a guess.
+  for (const path of INDEX_PATHS) push('https://' + input.domain + path);
+
+  return out;
+}
+
+/**
  * Research provider that works with the company's own public website.
  * It is always available: no key, no quota, and it respects robots.txt.
  */
@@ -194,15 +363,11 @@ export class WebsiteResearchProvider implements ResearchProvider {
     const home = await fetchPage('https://' + domain, { cacheTtlMs: 12 * 60 * 60 * 1000 });
     if (home) pagesFetched.push(home);
 
-    const candidates = new Map<string, number>();
-    for (const path of INDEX_PATHS) candidates.set('https://' + domain + path, 10);
-    for (const link of home?.links ?? []) {
-      if (normalizeDomain(link.href) !== domain) continue;
-      const pathname = new URL(link.href).pathname;
-      if (NEWSY_PATH.test(pathname) || CAREERS_PATH.test(pathname)) candidates.set(link.href, 20);
-    }
-
-    const ordered = [...candidates.entries()].sort((a, b) => a[1] - b[1]).map((entry) => entry[0]);
+    const ordered = planPageCandidates({
+      domain,
+      links: home?.links ?? [],
+      knownCareersUrl: target.careersUrl ?? null,
+    });
     for (const url of ordered) {
       if (pagesFetched.length >= options.maxPages) break;
       const page = await fetchPage(url, { cacheTtlMs: 12 * 60 * 60 * 1000 });
@@ -234,6 +399,9 @@ export class WebsiteResearchProvider implements ResearchProvider {
             snippet: job.description,
             relevance: scoreFor('job', job.title, job.description ?? ''),
             isPersonLevel: false,
+            // The posting sits on the careers page, so the careers page is
+            // what a reader would open: the message cites that page.
+            pageTitle: page.title || 'Careers page',
           });
         }
         continue;

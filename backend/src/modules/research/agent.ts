@@ -126,6 +126,8 @@ export async function researchContact(options: {
       contactLocation: contact.location,
       // Where the company is, which is not the same as where the contact is.
       companyLocation: company.headquarters ?? company.city ?? company.country ?? null,
+      // The careers page, when the careers sweep already read and stored it.
+      careersUrl: company.careersUrl ?? null,
     };
 
     const maxItems = env.RESEARCH_MAX_ITEMS;
@@ -197,7 +199,7 @@ export async function researchContact(options: {
           description: candidate.description,
           evidence: candidate.evidence,
           sourceUrl: candidate.sourceUrl,
-          sourceTitle: candidate.sourceTitle,
+          sourceTitle: source?.pageTitle ?? candidate.sourceTitle,
           publishedAt: candidate.publishedAt,
           discoveredAt: new Date().toISOString(),
           interpretation: interpretationFor(candidate),
