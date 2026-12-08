@@ -109,9 +109,16 @@ export function detectSignals(sources: ResearchSourceItem[], context: SignalCont
   // ---- Signal 1: hiring expansion -----------------------------------------
   const jobs = sources.filter((source) => source.sourceType === 'job');
   const revenueJobs = jobs.filter((job) => isRevenueRole((job.title ?? '') + ' ' + (job.snippet ?? '')));
+  // One open revenue role is a hiring signal.
+  //
+  // The careers sweep has always read it that way: a careers page that names
+  // one sales role is a company that is hiring. The research path asked for
+  // two, so the same page gave two different answers depending on which
+  // part of the system read it, and a company with one open Account
+  // Executive was reported as having no hiring signal at all.
   const hiring = hiringCandidate(
     revenueJobs.map((job) => ({ title: job.title ?? null, url: job.url, publishedAt: job.publishedAt })),
-    2,
+    1,
   );
   if (hiring) {
     candidates.push(hiring);
@@ -306,6 +313,16 @@ export function relevanceFor(signal: SignalCandidate, context: SignalContext): n
     }
     case 'market_expansion':
       return 65;
+    case 'hiring_sales_team':
+    case 'hiring_revops':
+    case 'expanding_teams': {
+      const haystack = signal.title + ' ' + signal.evidence;
+      if (matchesAny(haystack, context.targetDepartments)) return 90;
+      if (matchesAny(haystack, context.targetTitles)) return 85;
+      // A company that opens a revenue role is the most direct evidence for
+      // a revenue product, even when the profile names no department.
+      return signal.signalType === 'expanding_teams' ? 60 : 80;
+    }
     case 'technology_adoption': {
       const haystack = signal.title + ' ' + signal.evidence;
       if (matchesAny(haystack, context.targetTechnologies)) return 90;

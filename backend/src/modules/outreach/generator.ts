@@ -51,10 +51,15 @@ function firstName(fullName: string | null): string {
   return parts[0] || 'there';
 }
 
-function signalSubjectLine(signalType: string, companyName: string): string {
+export function signalSubjectLine(signalType: string, companyName: string): string {
   switch (signalType) {
     case 'hiring_expansion':
+    case 'hiring_sales_team':
       return 'Expanding the revenue team at ' + companyName;
+    case 'hiring_revops':
+      return 'Building the revenue operations team at ' + companyName;
+    case 'expanding_teams':
+      return 'Growing the team at ' + companyName;
     case 'funding_announcement':
       return companyName + ' after the funding round';
     case 'new_leadership':
@@ -94,7 +99,7 @@ export function composeDeterministicDraft(input: {
   const evidence = input.signalEvidence.replace(/\s+/g, ' ').trim().slice(0, 220);
   const benefit = input.keyBenefits.length ? input.keyBenefits[0]! : input.valueProposition || 'a more reliable way to run outbound';
   const productSentence = input.productName
-    ? input.productName + ' is built for exactly that step - ' + benefit + '.'
+    ? input.productName + ' is what covers that step: ' + benefit + '.'
     : 'that is usually where ' + benefit + ' matters.';
   const cta = input.preferredCta || 'Is it worth a 15-minute look at how this usually works for teams like yours?';
 
