@@ -14,10 +14,16 @@ export interface DraftFilters {
   companyId?: string | null;
   icpProfileId?: string | null;
   limit?: number;
+  /**
+   * A draft that was replaced by a newer one is kept out of the list.
+   * Regenerating a message must not double the rows a reviewer sees.
+   */
+  includeSuperseded?: boolean;
 }
 
 export function listDrafts(filters: DraftFilters = {}) {
   const conditions = [];
+  if (!filters.includeSuperseded) conditions.push(eq(schema.emailDrafts.isCurrent, true));
   if (filters.status) conditions.push(eq(schema.emailDrafts.status, filters.status));
   if (filters.contactId) conditions.push(eq(schema.emailDrafts.contactId, filters.contactId));
   if (filters.companyId) conditions.push(eq(schema.emailDrafts.companyId, filters.companyId));
@@ -163,7 +169,9 @@ function csvCell(value: string | number | null | undefined): string {
 
 /** Approved drafts for export. Sending stays a separate, manual step. */
 export function exportApprovedDrafts(): { filename: string; body: string; count: number } {
-  const drafts = listDrafts({ status: 'approved', limit: 1000 });
+  // A draft a human approved stays in the export, even when a newer draft
+  // for the same contact replaced it: the human decided on that one.
+  const drafts = listDrafts({ status: 'approved', limit: 1000, includeSuperseded: true });
   const header = ['draft_id', 'contact_name', 'contact_email', 'company', 'subject', 'body', 'personalization_angle', 'quality_score', 'source_urls', 'created_at'];
   const lines = [header.join(',')];
   for (const draft of drafts) {

@@ -73,7 +73,9 @@ export function outreachOverview(): {
   averageQualityScore: number | null;
   draftsByGenerator: { generator: string; count: number }[];
 } {
-  const drafts = db.select().from(schema.emailDrafts).all();
+  // Only the current draft of a contact counts: a draft that was replaced
+  // by a newer one is not part of the current state of the workspace.
+  const drafts = db.select().from(schema.emailDrafts).all().filter((draft) => draft.isCurrent);
   const evidenceBacked = drafts.filter((draft) => {
     const urls = (draft.sourceUrls ?? []) as string[];
     const checks = (draft.qualityChecks ?? []) as string[];
