@@ -25,13 +25,22 @@ A key is free and needs no card: https://aistudio.google.com/apikey
 MINIMAX_API_KEY=<your key>
 MINIMAX_API_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
 MINIMAX_API_PATH=/chat/completions
-MINIMAX_MODEL=gemini-2.5-flash-lite
+MINIMAX_MODEL=gemini-3.5-flash-lite
 ```
 
-The free models are gemini-2.5-flash-lite, gemini-3.1-flash-lite,
-gemini-3.5-flash-lite, gemini-3.6-flash, gemini-3.8-flash and gemini-4-hydrogen.
-Google publishes a free tier of 200 requests a minute and 10,000 a day for
-some models; the quota of every other model is shown in AI Studio.
+The free models are gemini-3.1-flash-lite, gemini-3.5-flash-lite,
+gemini-3.6-flash, gemini-3.8-flash and gemini-4-hydrogen. Google publishes a
+free tier of 200 requests a minute and 10,000 a day for some models; the
+quota of every other model is shown in AI Studio.
+
+Measured on 9 December 2026: gemini-3.5-flash-lite answers 200 every time,
+gemini-2.5-flash-lite answers 404 for a new account, and gemini-3.8-flash and
+gemini-4-hydrogen answer 503 when demand is high.
+
+A key created in AI Studio now starts with the letters AQ instead of the older
+AIza prefix. Such a key works on the OpenAI compatible path with a Bearer
+header, which is what this application uses. It does not work on the native
+Gemini path with a Bearer header.
 
 One thing to know: Google's terms say that only paid services may serve API
 clients to end users in the EEA, Switzerland and the UK.
