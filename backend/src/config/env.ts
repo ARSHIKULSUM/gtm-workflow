@@ -55,6 +55,13 @@ const schema = z.object({
 
   MINIMAX_API_KEY: optionalString,
   MINIMAX_API_BASE_URL: z.string().default('https://api.minimax.io/v1'),
+  /**
+   * The path of the chat completion endpoint.
+   * MiniMax serves it at /text/chatcompletion_v2; an OpenAI compatible
+   * provider serves the same request shape at /chat/completions. The path
+   * is configuration so a provider can be swapped without a code change.
+   */
+  MINIMAX_API_PATH: z.string().default('/text/chatcompletion_v2'),
   MINIMAX_MODEL: z.string().default('MiniMax-M2'),
   MINIMAX_TIMEOUT_MS: z.coerce.number().default(60_000),
   MINIMAX_MAX_RETRIES: z.coerce.number().int().default(2),

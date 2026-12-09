@@ -4,6 +4,7 @@ import { db, schema, sqlite } from '../src/database/client.js';
 import { scoreEmailQuality, countWords } from '../src/modules/outreach/quality.js';
 import { composeDeterministicDraft, generateDraft } from '../src/modules/outreach/generator.js';
 import { approveDraft, exportApprovedDrafts, getDraft, rejectDraft, updateDraft } from '../src/modules/outreach/approvals.js';
+import { env } from '../src/config/env.js';
 import { createProduct } from '../src/modules/product/product.service.js';
 
 function reset(): void {
@@ -126,6 +127,10 @@ function seed(options: { email?: string | null } = {}): { companyId: string; con
 
 beforeEach(() => {
   reset();
+  // The test states its own precondition: no model is configured, so the
+  // draft is the rule based one and it says so. Without this the test would
+  // depend on the machine it runs on.
+  env.MINIMAX_API_KEY = '';
 });
 
 describe('email quality control', () => {
